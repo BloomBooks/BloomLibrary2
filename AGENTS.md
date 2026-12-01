@@ -28,7 +28,8 @@ because Bloom Reader shows the app-hosted library (`/app-hosted-v1/...`) in old 
 
 `browserslist` is the one place the versions are set. To change it, change these together:
 
-- `browserslist` in `package.json`, which `vite.config.ts` reads.
+- `browserslist` in `package.json`, which `vite.config.ts` and the smoke test read.
+- `branchPoints` in `scripts/old-chromium-smoke.mjs`: where to find that Chromium build.
 - Bloom Reader's `WebViewVersion.LIBRARY_MINIMUM` (BloomReader repo), which `BloomLibraryActivity`
   uses to tell users with an older WebView to update before opening the library. It must not
   accept a WebView older than the Chrome entry here.
@@ -38,5 +39,28 @@ package) for "Read". bloom-player has its own, lower, minimum; see "Browser supp
 bloom-player's AGENTS.md. Bloom Reader's reader minimum (`WebViewVersion.READER_MINIMUM`) follows
 bloom-player's, not this one.
 
-To check a change in a real old browser, serve a build (`vite preview --host`) and open
-`/app-hosted-v1/langs` in an old Chromium build or an Android emulator with an old WebView.
+`pnpm test:old-chromium` checks the built site in that oldest Chrome; see Preflight checks below.
+To look at a page yourself, serve a build (`vite preview --host`) and open `/app-hosted-v1/langs`
+in an old Chromium build or an Android emulator with an old WebView.
+
+## Preflight checks
+
+Checks `preflight` runs in this repo, in addition to its own steps.
+
+### The site still runs in the oldest supported browser
+
+See Browser support above. This runs the built site in that real old Chromium, which is the only
+way to catch an API or a dependency that needs a newer Chrome than `browserslist` says.
+
+- **When it applies:** the diff changes anything that goes into the built site: anything under
+  `src/` or `public/`, the `dependencies` in `package.json` (or their versions in
+  `pnpm-lock.yaml`), `vite.config.ts`, or the `browserslist` entry.
+- **What to run:** `pnpm build`, then `pnpm test:old-chromium`. The first run downloads that
+  Chromium (about 120 MB) into `node_modules/.cache`; after that a run takes seconds. It needs the
+  internet, since the pages load real data from bloomlibrary.org's servers. It has been used on
+  Windows.
+- **What passing means:** it ends with "All pages ran in Chrome NN" and exits 0. It walks through
+  the app-hosted library as a Bloom Reader user does (the language list and its search, a
+  language's books, a book's page, Read Online), then loads the home page. A step fails if the page
+  never shows its content, or if anything throws or logs `console.error`. A failure caused by the
+  servers being down shows up in current Chrome too; check there before blaming the code.
