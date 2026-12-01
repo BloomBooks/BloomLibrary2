@@ -11,6 +11,7 @@ import { isAppHosted } from "./components/appHosted/AppHostedUtils";
 import { axios as useHooksAxios } from "@use-hooks/axios";
 import axios from "axios";
 import { reportServerErrorsToSentry } from "./connection/ReportServerErrors";
+import { shouldPolyfill as shouldPolyfillIntlLocale } from "@formatjs/intl-locale/should-polyfill";
 
 // Google Translate can often break react sites. See https://issues.chromium.org/issues/41407169.
 // We seem to be hitting this mostly (exclusively?) because of our use of react-truncate-markup.
@@ -127,7 +128,17 @@ if (path) {
     history.replace(path);
 }
 
-ReactDOM.render(<App />, document.getElementById("root"));
+// react-intl's intl-messageformat calls `new Intl.Locale()`, which Chrome has only from 74 and
+// core-js does not polyfill; without it every message fails to format. So browsers that lack it
+// get a polyfill before rendering; others don't download it.
+(shouldPolyfillIntlLocale()
+    ? import("@formatjs/intl-locale/polyfill")
+    : Promise.resolve()
+)
+    .catch((error) => console.error(error)) // render anyway rather than leave a blank page
+    .then(() => {
+        ReactDOM.render(<App />, document.getElementById("root"));
+    });
 
 // If you want your app to work offline and load faster, you can change
 // unregister() to register() below. Note this comes with some pitfalls.
