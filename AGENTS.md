@@ -22,6 +22,9 @@ because Bloom Reader shows the app-hosted library (`/app-hosted-v1/...`) in old 
   react-intl's intl-messageformat) is polyfilled separately, and only downloaded where missing:
   see `src/index.tsx`. Before using a newer DOM API or CSS feature (e.g. `element.scrollTo`,
   `ResizeObserver`, flexbox `gap`, `aspect-ratio`), check MDN's compatibility table.
+- **Layout:** older Chrome draws an svg `<img>` that has only a `width`, inside a flex box, at the
+  svg's intrinsic height. `src/theme.tsx` fixes this for MUI buttons' `startIcon`
+  (`align-self: center`); do the same for such an image in another flex box.
 
 `browserslist` is the one place the versions are set. To change it, change these together:
 
