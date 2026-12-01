@@ -59,6 +59,16 @@ try {
                 "https://f33c34679bd044ba93eebb6fdf2132e3@o1009031.ingest.sentry.io/5983533",
             environment: window.location.hostname,
             attachStacktrace: true,
+            // Browsers report these when a resize callback changes layout within one frame. The
+            // browser reports them after every callback has run, and nothing is thrown into our
+            // code. The skipped notifications arrive on the next paint and the layout settles:
+            // https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver#observation_errors
+            // https://drafts.csswg.org/resize-observer/#deliver-resize-error
+            // With no stack trace, each one would otherwise become its own Sentry issue.
+            ignoreErrors: [
+                "ResizeObserver loop completed with undelivered notifications",
+                "ResizeObserver loop limit exceeded",
+            ],
         });
     }
 } catch (error) {
