@@ -59,6 +59,12 @@ try {
                 "https://f33c34679bd044ba93eebb6fdf2132e3@o1009031.ingest.sentry.io/5983533",
             environment: window.location.hostname,
             attachStacktrace: true,
+            // Browsers report these when a resize callback changes layout within one frame.
+            // They are harmless, and having no stack trace, each one would become its own issue.
+            ignoreErrors: [
+                "ResizeObserver loop completed with undelivered notifications",
+                "ResizeObserver loop limit exceeded",
+            ],
         });
     }
 } catch (error) {
