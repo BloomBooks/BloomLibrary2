@@ -87,10 +87,10 @@ export function useGetLocalizations(
                 Sentry.captureException(error);
             }
         }
-        const translationsJson: any =
-            jsonResponse && jsonResponse["data"] ? jsonResponse["data"] : "";
-        if (translationsJson && !translationFiles[filename]) {
-            translationFiles[filename] = getJsonLocalizations(translationsJson);
+        if (jsonResponse && !translationFiles[filename]) {
+            translationFiles[filename] = getStringsFromTranslationFile(
+                jsonResponse.data
+            );
         }
     }
 
@@ -131,6 +131,15 @@ export function useGetLocalizations(
         closestLanguage: userInterfaceLanguageTag,
         stringsForThisLanguage: translations,
     };
+}
+
+// Crowdin gives us no file for a language that has nothing approved in it (crowdin.yml), and
+// the site then answers the request for it not with a 404 but with a redirect to its home page
+// (a dev server answers with index.html). So a body that is not a JSON object means this file
+// has no translations.
+export function getStringsFromTranslationFile(data: unknown): IStringMap {
+    if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+    return getJsonLocalizations(data);
 }
 
 // Here we are transforming "Chrome JSON" format into the key:value format
