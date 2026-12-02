@@ -7,6 +7,16 @@ import path from "path";
 
 export default defineConfig(() => {
     return {
+        define: {
+            // Tags each Sentry event with the commit that was built, so an issue resolved "in the
+            // next release" stays resolved when an old build still open in a tab reports it again.
+            // GitHub Actions sets GITHUB_SHA; local builds have none and send no release.
+            __SENTRY_RELEASE__: JSON.stringify(
+                process.env.GITHUB_SHA
+                    ? `bloomlibrary@${process.env.GITHUB_SHA}`
+                    : ""
+            ),
+        },
         server: {
             open: true,
 
