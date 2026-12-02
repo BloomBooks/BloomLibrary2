@@ -51,9 +51,6 @@ if (typeof Node === "function" && Node.prototype) {
 }
 // End patch for Google Translate
 
-// Set by vite.config.ts at build time.
-declare const __SENTRY_RELEASE__: string;
-
 try {
     // we're sending errors so long as we're not running on localhost
     if (window.location.hostname.indexOf("bloomlibrary.org") > -1) {

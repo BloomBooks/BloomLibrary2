@@ -4,6 +4,7 @@ import svgr from "vite-plugin-svgr";
 import { build as esbuild } from "esbuild";
 import fs from "fs";
 import path from "path";
+import { sentryRelease } from "./src/sentryRelease";
 
 export default defineConfig(() => {
     return {
@@ -12,9 +13,7 @@ export default defineConfig(() => {
             // next release" stays resolved when an old build still open in a tab reports it again.
             // GitHub Actions sets GITHUB_SHA; local builds have none and send no release.
             __SENTRY_RELEASE__: JSON.stringify(
-                process.env.GITHUB_SHA
-                    ? `bloomlibrary@${process.env.GITHUB_SHA}`
-                    : ""
+                sentryRelease(process.env.GITHUB_SHA)
             ),
         },
         server: {
