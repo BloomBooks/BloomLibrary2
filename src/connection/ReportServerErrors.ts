@@ -38,10 +38,8 @@ export function reportServerErrorsToSentry(instance: IHasResponseInterceptors) {
 }
 
 export function reportIfServerError(error: AxiosError): boolean {
-    const status = error?.response?.status;
-    // No response means offline, cancelled, CORS and so on: the user's network, not our server.
-    // 4xx are often expected (e.g. "object not found") and are handled by the callers.
-    if (!status || status < 500) return false;
+    if (!isServerError(error)) return false;
+    const status = error.response!.status;
 
     const path = getPath(error.config?.url, error.config?.baseURL);
     const serverMessage = getServerMessage(error.response?.data);
@@ -85,6 +83,13 @@ export function reportIfServerError(error: AxiosError): boolean {
         Sentry.captureException(new Error(summary));
     });
     return true;
+}
+
+// No response means offline, cancelled, CORS and so on: the user's network, not our server.
+// 4xx are often expected (e.g. "object not found") and are handled by the callers.
+export function isServerError(error: AxiosError): boolean {
+    const status = error?.response?.status;
+    return !!status && status >= 500;
 }
 
 // Only for tests.

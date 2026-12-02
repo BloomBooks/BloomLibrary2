@@ -1,8 +1,10 @@
 import UseAxios from "axios-hooks";
-import { useMemo, useState } from "react";
-import { setUserInterfaceTag } from "../model/Language";
-import l10nStringsFileNames from "./crowdin-file-names.json";
 import * as Sentry from "@sentry/browser";
+import { useMemo } from "react";
+import { AxiosError } from "axios";
+import { setUserInterfaceTag } from "../model/Language";
+import { isServerError } from "../connection/ReportServerErrors";
+import l10nStringsFileNames from "./crowdin-file-names.json";
 import englishCodeStrings from "../translations/BloomLibrary.org/Code Strings.json";
 import englishStatsStrings from "../translations/BloomLibrary.org/Stats Strings.json";
 import englishTopicsAndFeaturesStrings from "../translations/BloomLibrary.org/Topics And Features.json";
@@ -23,10 +25,6 @@ export function getTranslation(id: string, defaultMessage: string) {
     return static_translationsToCurrentLanguage[id] || defaultMessage;
 }
 
-interface IFilenamesToL10nJson {
-    [id: string]: IStringMap;
-}
-
 interface ILocalizations {
     closestLanguage: string;
     stringsForThisLanguage: IStringMap | undefined;
@@ -39,8 +37,6 @@ export function useGetLocalizations(
     // their browser languages.
     explicitLanguageSetting: string // BCP 47
 ): ILocalizations {
-    const [translationFiles] = useState<IFilenamesToL10nJson>({});
-
     const userInterfaceLanguageTag = useMemo<string>(() => {
         return chooseLanguageWeAreGoingToAskFor(
             explicitLanguageSetting || "en"
@@ -48,53 +44,43 @@ export function useGetLocalizations(
     }, [explicitLanguageSetting]);
 
     setUserInterfaceTag(userInterfaceLanguageTag);
+    const isEnglish = userInterfaceLanguageTag === "en";
 
-    let countStillWaiting = 0;
-
-    let justUseEnglish = userInterfaceLanguageTag === "en";
-
+    const translations: IStringMap = {};
+    let stillLoading = false;
     for (const filename of l10nStringsFileNames) {
+        const url = `/translations/${userInterfaceLanguageTag}/BloomLibrary.org/${encodeURIComponent(
+            filename
+        )}`;
         // NOTE that we're using a different "UseAxios" here; this one has this `manual` option we need
         // in order to skip trying to download English without violating the rule of hooks.
-        const [{ response: jsonResponse, error, loading }] = UseAxios(
+        const [{ response, error, loading }] = UseAxios(
+            { url, method: "GET" },
             {
-                url: `/translations/${userInterfaceLanguageTag}/BloomLibrary.org/${encodeURIComponent(
-                    filename
-                )}`,
-                method: "GET",
-            },
-            {
-                manual: userInterfaceLanguageTag === "en", // true means don't actually do the query (but still be rule-of-hooks compatible)
+                manual: isEnglish, // true means don't actually do the query (but still be rule-of-hooks compatible)
+                // A response from useAxios's cache has no config, so the check below could never
+                // match it, and it would leave the previous language's error in place.
+                useCache: false,
             }
         );
-
-        if (loading) {
-            countStillWaiting++;
-        }
-        if (
-            error &&
-            // crowdin doesn't give us these because we only enable it for some languages
-            filename !== "Contentful Bible Terms.json"
-        ) {
-            justUseEnglish = true;
-            // this will happen when we ask for a language that is missing at least one of the files.
-            if (error.response?.status === 404) {
-                console.warn(
-                    `Could not find at least one localization file for ${userInterfaceLanguageTag}. Will fall back to English.`
-                );
-            } else {
-                console.error(error);
-                Sentry.captureException(error);
-            }
-        }
-        if (jsonResponse && !translationFiles[filename]) {
-            translationFiles[filename] = getStringsFromTranslationFile(
-                jsonResponse.data
+        // Until the new request starts, useAxios still holds the previous language's response or
+        // error. Only what came back for this url counts.
+        const failed = error?.config?.url === url;
+        const answered = failed || response?.config?.url === url;
+        if (loading || !answered) {
+            stillLoading = true;
+        } else if (failed) {
+            // This file's strings stay in English; the other files' strings are still used.
+            reportFailedFile(url, error);
+        } else {
+            Object.assign(
+                translations,
+                getStringsFromTranslationFile(response?.data)
             );
         }
     }
 
-    if (justUseEnglish) {
+    if (isEnglish) {
         static_translationsToCurrentLanguage = {};
         return {
             closestLanguage: userInterfaceLanguageTag,
@@ -114,23 +100,33 @@ export function useGetLocalizations(
                     : {},
         };
     }
-    if (countStillWaiting > 0) {
+
+    if (stillLoading) {
         return {
             closestLanguage: userInterfaceLanguageTag,
             stringsForThisLanguage: undefined,
         };
     }
-    let translations: IStringMap = {};
-
-    for (const filename of l10nStringsFileNames) {
-        translations = { ...translations, ...translationFiles[filename] };
-    }
-
     static_translationsToCurrentLanguage = translations;
     return {
         closestLanguage: userInterfaceLanguageTag,
         stringsForThisLanguage: translations,
     };
+}
+
+const reportedFailures = new Set<string>();
+
+// A server error (5xx) has already gone to Sentry from ReportServerErrors.
+function reportFailedFile(url: string, error: AxiosError) {
+    if (reportedFailures.has(url)) return;
+    reportedFailures.add(url);
+    const status = error.response?.status;
+    if (status === 404) {
+        console.warn(`Could not find the localization file ${url}.`);
+        return;
+    }
+    console.error(error);
+    if (!isServerError(error)) Sentry.captureException(error);
 }
 
 // Crowdin gives us no file for a language that has nothing approved in it (crowdin.yml), and
