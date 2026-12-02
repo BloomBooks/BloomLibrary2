@@ -53,6 +53,15 @@ export function reportIfServerError(error: AxiosError): boolean {
     alreadyReported.add(summary);
 
     Sentry.withScope((scope) => {
+        // Every report is thrown from this same spot, so Sentry's default grouping (by stack)
+        // would put every failing endpoint into one issue. Group by endpoint instead; the
+        // serverErrorPath tag keeps the full path.
+        scope.setFingerprint([
+            "server-error",
+            String(status),
+            method,
+            getEndpoint(path),
+        ]);
         scope.setTag("serverErrorStatus", String(status));
         scope.setTag("serverErrorPath", path);
         // The query is what we need to reproduce a failing request. Axios may have it as params,
@@ -93,6 +102,23 @@ function getPath(url?: string, baseURL?: string): string {
     } catch {
         return url.split("?")[0];
     }
+}
+
+// The path with what varies per request taken out, so that one outage is one Sentry issue.
+// Every translation file (any language, any file) is just "<host>/translations", and a Parse
+// object id, such as a book's id in "parse/classes/books/<id>" or "v1/books/<id>:permissions",
+// becomes ":id". A Parse id is 10 letters and digits; we also require a digit or a capital
+// letter, so that an all-lowercase word such as "statistics" stays as it is.
+function getEndpoint(path: string): string {
+    const segments = path.split("/");
+    if (segments[1] === "translations") return segments[0] + "/translations";
+    return segments
+        .map((segment) =>
+            segment.replace(/^[A-Za-z0-9]{10}(?=:|$)/, (word) =>
+                /[0-9A-Z]/.test(word) ? ":id" : word
+            )
+        )
+        .join("/");
 }
 
 // A Parse query sent as a POST with _method:"GET" has only the query in its body.

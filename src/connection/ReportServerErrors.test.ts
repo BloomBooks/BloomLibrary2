@@ -5,18 +5,24 @@ const captured: Array<{
     message: string;
     tags: Record<string, string>;
     extras: Record<string, unknown>;
+    fingerprint?: string[];
 }> = [];
 
 vi.mock("@sentry/browser", () => ({
     withScope: (callback: (scope: unknown) => void) => {
         const tags: Record<string, string> = {};
         const extras: Record<string, unknown> = {};
+        let fingerprint: string[] | undefined;
         callback({
             setTag: (k: string, v: string) => (tags[k] = v),
             setExtra: (k: string, v: unknown) => (extras[k] = v),
+            setFingerprint: (f: string[]) => (fingerprint = f),
         });
-        (captured[captured.length - 1] as any).tags = tags;
-        (captured[captured.length - 1] as any).extras = extras;
+        Object.assign(captured[captured.length - 1], {
+            tags,
+            extras,
+            fingerprint,
+        });
     },
     captureException: (e: Error) =>
         captured.push({ message: e.message, tags: {}, extras: {} }),
@@ -28,10 +34,14 @@ import {
     forgetReportedServerErrors,
 } from "./ReportServerErrors";
 
-function makeError(status: number | undefined, data?: unknown): AxiosError {
+function makeError(
+    status: number | undefined,
+    data?: unknown,
+    url = "https://server.bloomlibrary.org/parse/classes/books"
+): AxiosError {
     return {
         config: {
-            url: "https://server.bloomlibrary.org/parse/classes/books",
+            url,
             method: "get",
             params: { where: '{"$or":[]}', count: 1 },
             headers: { "X-Parse-Session-Token": "secret" },
@@ -72,10 +82,13 @@ describe("reportIfServerError", () => {
     });
 
     it("keeps a query that is part of the url, but out of the grouping message", () => {
-        const error = makeError(500, { error: "boom" });
-        error.config.url =
-            "https://api.bloomlibrary.org/v1/books/abc:permissions?env=dev";
-        reportIfServerError(error);
+        reportIfServerError(
+            makeError(
+                500,
+                { error: "boom" },
+                "https://api.bloomlibrary.org/v1/books/abc:permissions?env=dev"
+            )
+        );
         expect(captured[0].message).toBe(
             "Server error 500 from GET api.bloomlibrary.org/v1/books/abc:permissions: boom"
         );
@@ -115,6 +128,54 @@ describe("reportIfServerError", () => {
             "Server error 500 from GET server.bloomlibrary.org/parse/classes/books: boom",
             "Server error 502 from GET server.bloomlibrary.org/parse/classes/books: boom",
         ]);
+    });
+
+    it("gives each status of an endpoint its own Sentry issue", () => {
+        reportIfServerError(makeError(503, "Service Unavailable"));
+        reportIfServerError(makeError(500, "Service Unavailable"));
+        expect(captured.map((c) => c.fingerprint)).toEqual([
+            [
+                "server-error",
+                "503",
+                "GET",
+                "server.bloomlibrary.org/parse/classes/books",
+            ],
+            [
+                "server-error",
+                "500",
+                "GET",
+                "server.bloomlibrary.org/parse/classes/books",
+            ],
+        ]);
+    });
+
+    it("puts one endpoint's failures in one Sentry issue, whatever file or book they were for", () => {
+        const urls = [
+            "https://bloomlibrary.org/translations/zh/BloomLibrary.org/Code%20Strings.json?x=1",
+            "https://bloomlibrary.org/translations/sl/BloomLibrary.org/Contentful%20Bible%20Terms.json",
+            "https://server.bloomlibrary.org/parse/classes/books/aB3dE5gH7j",
+            "https://server.bloomlibrary.org/parse/classes/books/Zx9Yw8Vu7T",
+            "https://api.bloomlibrary.org/v1/books/aB3dE5gH7j:permissions",
+            "https://api.bloomlibrary.org/v1/books/q1w2e3r4t5:permissions",
+            "https://api.bloomlibrary.org/v1/statistics/stats",
+        ];
+        for (const url of urls) {
+            reportIfServerError(makeError(503, "Service Unavailable", url));
+        }
+        expect(captured.map((c) => c.fingerprint?.[3])).toEqual([
+            "bloomlibrary.org/translations",
+            "bloomlibrary.org/translations",
+            "server.bloomlibrary.org/parse/classes/books/:id",
+            "server.bloomlibrary.org/parse/classes/books/:id",
+            "api.bloomlibrary.org/v1/books/:id:permissions",
+            "api.bloomlibrary.org/v1/books/:id:permissions",
+            // a ten-letter word is not an id
+            "api.bloomlibrary.org/v1/statistics/stats",
+        ]);
+        // The full path, without the query, is still there to see which file failed.
+        expect(captured[0].tags.serverErrorPath).toBe(
+            "bloomlibrary.org/translations/zh/BloomLibrary.org/Code%20Strings.json"
+        );
     });
 
     it("ignores client errors and failures with no response", () => {
