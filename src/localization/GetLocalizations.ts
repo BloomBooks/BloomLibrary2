@@ -1,8 +1,7 @@
 import UseAxios from "axios-hooks";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { setUserInterfaceTag } from "../model/Language";
 import l10nStringsFileNames from "./crowdin-file-names.json";
-import * as Sentry from "@sentry/browser";
 import englishCodeStrings from "../translations/BloomLibrary.org/Code Strings.json";
 import englishStatsStrings from "../translations/BloomLibrary.org/Stats Strings.json";
 import englishTopicsAndFeaturesStrings from "../translations/BloomLibrary.org/Topics And Features.json";
@@ -23,13 +22,16 @@ export function getTranslation(id: string, defaultMessage: string) {
     return static_translationsToCurrentLanguage[id] || defaultMessage;
 }
 
-interface IFilenamesToL10nJson {
-    [id: string]: IStringMap;
-}
-
 interface ILocalizations {
     closestLanguage: string;
     stringsForThisLanguage: IStringMap | undefined;
+}
+
+// What the request for one translation file has come to so far, as useAxios reports it.
+interface ITranslationFileRequest {
+    loading: boolean;
+    // The response body, if the request succeeded.
+    data?: unknown;
 }
 
 export function useGetLocalizations(
@@ -39,8 +41,6 @@ export function useGetLocalizations(
     // their browser languages.
     explicitLanguageSetting: string // BCP 47
 ): ILocalizations {
-    const [translationFiles] = useState<IFilenamesToL10nJson>({});
-
     const userInterfaceLanguageTag = useMemo<string>(() => {
         return chooseLanguageWeAreGoingToAskFor(
             explicitLanguageSetting || "en"
@@ -49,14 +49,11 @@ export function useGetLocalizations(
 
     setUserInterfaceTag(userInterfaceLanguageTag);
 
-    let countStillWaiting = 0;
-
-    let justUseEnglish = userInterfaceLanguageTag === "en";
-
+    const requests: ITranslationFileRequest[] = [];
     for (const filename of l10nStringsFileNames) {
         // NOTE that we're using a different "UseAxios" here; this one has this `manual` option we need
         // in order to skip trying to download English without violating the rule of hooks.
-        const [{ response: jsonResponse, error, loading }] = UseAxios(
+        const [{ response, error, loading }] = UseAxios(
             {
                 url: `/translations/${userInterfaceLanguageTag}/BloomLibrary.org/${encodeURIComponent(
                     filename
@@ -67,34 +64,14 @@ export function useGetLocalizations(
                 manual: userInterfaceLanguageTag === "en", // true means don't actually do the query (but still be rule-of-hooks compatible)
             }
         );
-
-        if (loading) {
-            countStillWaiting++;
-        }
-        if (
-            error &&
-            // crowdin doesn't give us these because we only enable it for some languages
-            filename !== "Contentful Bible Terms.json"
-        ) {
-            justUseEnglish = true;
-            // this will happen when we ask for a language that is missing at least one of the files.
-            if (error.response?.status === 404) {
-                console.warn(
-                    `Could not find at least one localization file for ${userInterfaceLanguageTag}. Will fall back to English.`
-                );
-            } else {
-                console.error(error);
-                Sentry.captureException(error);
-            }
-        }
-        if (jsonResponse && !translationFiles[filename]) {
-            translationFiles[filename] = getStringsFromTranslationFile(
-                jsonResponse.data
-            );
-        }
+        // A failed request leaves this file without data, so its strings stay in English; a server
+        // error (5xx) has already gone to Sentry from ReportServerErrors. useAxios keeps the last
+        // good response when a later request fails, which after a language change is the previous
+        // language's file, so the response counts only when there is no error.
+        requests.push({ loading, data: error ? undefined : response?.data });
     }
 
-    if (justUseEnglish) {
+    if (userInterfaceLanguageTag === "en") {
         static_translationsToCurrentLanguage = {};
         return {
             closestLanguage: userInterfaceLanguageTag,
@@ -114,23 +91,28 @@ export function useGetLocalizations(
                     : {},
         };
     }
-    if (countStillWaiting > 0) {
-        return {
-            closestLanguage: userInterfaceLanguageTag,
-            stringsForThisLanguage: undefined,
-        };
-    }
-    let translations: IStringMap = {};
 
-    for (const filename of l10nStringsFileNames) {
-        translations = { ...translations, ...translationFiles[filename] };
+    const translations = combineTranslationFiles(requests);
+    if (translations) {
+        static_translationsToCurrentLanguage = translations;
     }
-
-    static_translationsToCurrentLanguage = translations;
     return {
         closestLanguage: userInterfaceLanguageTag,
         stringsForThisLanguage: translations,
     };
+}
+
+// The strings of all the translation files, or undefined while any is still loading. A file
+// that is missing or that failed to load adds no strings, so those stay in English; the
+// other files' strings are still used.
+function combineTranslationFiles(
+    requests: ITranslationFileRequest[]
+): IStringMap | undefined {
+    if (requests.some((r) => r.loading)) return undefined;
+    return Object.assign(
+        {},
+        ...requests.map((r) => getStringsFromTranslationFile(r.data))
+    );
 }
 
 // Crowdin gives us no file for a language that has nothing approved in it (crowdin.yml), and
