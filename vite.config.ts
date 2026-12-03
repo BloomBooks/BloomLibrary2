@@ -4,9 +4,18 @@ import svgr from "vite-plugin-svgr";
 import { build as esbuild } from "esbuild";
 import fs from "fs";
 import path from "path";
+import { sentryRelease } from "./src/sentryRelease";
 
 export default defineConfig(() => {
     return {
+        define: {
+            // Tags each Sentry event with the commit that was built, so an issue resolved "in the
+            // next release" stays resolved when an old build still open in a tab reports it again.
+            // GitHub Actions sets GITHUB_SHA; local builds have none and send no release.
+            __SENTRY_RELEASE__: JSON.stringify(
+                sentryRelease(process.env.GITHUB_SHA)
+            ),
+        },
         server: {
             open: true,
 
