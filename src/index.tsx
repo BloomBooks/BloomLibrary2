@@ -58,6 +58,7 @@ try {
             dsn:
                 "https://f33c34679bd044ba93eebb6fdf2132e3@o1009031.ingest.sentry.io/5983533",
             environment: window.location.hostname,
+            release: __SENTRY_RELEASE__ || undefined,
             attachStacktrace: true,
             // Browsers report these when a resize callback changes layout within one frame. The
             // browser reports them after every callback has run, and nothing is thrown into our
