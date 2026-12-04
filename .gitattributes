@@ -1,0 +1,2 @@
+# Bash fails on a script with CRLF line endings, which a Windows checkout would otherwise give it.
+*.sh text eol=lf
