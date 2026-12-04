@@ -8,17 +8,18 @@ export interface ILanguageGridControlProps {
     setExportData?: (data: ILanguageGridRowData[]) => void;
 }
 
+const LanguageGridControlInternal = React.lazy(
+    () =>
+        import(
+            /* webpackChunkName: "languageGridControlInternal" */ "./LanguageGridControlInternal"
+        )
+);
+
 // This is wrapped so that we can keep all the javascript involved in the grid
 // in a separate js file, downloaded to the user's browser only if he/she needs it.
 export const LanguageGridControl: React.FunctionComponent<ILanguageGridControlProps> = (
     props
 ) => {
-    const LanguageGridControlInternal = React.lazy(
-        () =>
-            import(
-                /* webpackChunkName: "languageGridControlInternal" */ "./LanguageGridControlInternal"
-            )
-    );
     return (
         <React.Suspense fallback={<div>Loading Language Grid...</div>}>
             <LanguageGridControlInternal {...props} />

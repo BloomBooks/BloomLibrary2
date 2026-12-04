@@ -34,6 +34,15 @@ export default [
             "react/display-name": "off",
             "react/no-unescaped-entities": "off",
             "react/no-unknown-property": ["error", { ignore: ["css"] }],
+            "no-restricted-syntax": [
+                "error",
+                {
+                    selector:
+                        ":function CallExpression[callee.object.name='React'][callee.property.name='lazy'], :function CallExpression[callee.name='lazy']",
+                    message:
+                        "Call React.lazy at module scope: one made inside a function is a new component type each time, so React remounts its child on every render.",
+                },
+            ],
             ...pluginReactHooks.configs.recommended.rules,
         },
         ignores: ["node_modules", "public"],

@@ -18,14 +18,15 @@ export interface ICardSwiperProps {
     cardSpec: ICardSpec;
 }
 
+const CardSwiperLazy = React.lazy(
+    () => import(/* webpackChunkName: "cardSwiper" */ "./CardSwiper")
+);
+
 // This is wrapped so that we can keep all the javascript involved in the CardSwiper
 // in a separate js file, downloaded to the user's browser only if he/she needs it.
 export const CardSwiperCodeSplit: React.FunctionComponent<ICardSwiperProps> = (
     props
 ) => {
-    const CardSwiperLazy = React.lazy(
-        () => import(/* webpackChunkName: "cardSwiper" */ "./CardSwiper")
-    );
     return (
         <React.Suspense fallback={<div>Loading Cards...</div>}>
             <CardSwiperLazy {...props} />

@@ -27,9 +27,6 @@ export const StyledFirebaseAuthCodeSplit: React.FunctionComponent<{
     );
 };
 
-// Made once, outside any render: a React.lazy made during a render is a new component type each
-// time, so React would unmount FirebaseUI's widget and start another on every render, losing a
-// sign-in that is under way.
 const StyledFirebaseAuth = React.lazy(
     () =>
         import(

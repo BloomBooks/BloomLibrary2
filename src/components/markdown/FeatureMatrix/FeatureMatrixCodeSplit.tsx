@@ -8,14 +8,15 @@ export interface IFeatureMatrixProps {
     enterpriseLabel?: string;
 }
 
+const FeatureMatrix = React.lazy(
+    () => import(/* webpackChunkName: "featureMatrix" */ "./FeatureMatrix")
+);
+
 // This is wrapped so that we can keep all the javascript involved in the FeatureMatrix
 // in a separate js file, downloaded to the user's browser only if he/she needs it.
 export const FeatureMatrixCodeSplit: React.FunctionComponent<IFeatureMatrixProps> = (
     props
 ) => {
-    const FeatureMatrix = React.lazy(
-        () => import(/* webpackChunkName: "featureMatrix" */ "./FeatureMatrix")
-    );
     return (
         <React.Suspense fallback={<div />}>
             <FeatureMatrix {...props} />
