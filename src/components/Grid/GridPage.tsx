@@ -56,6 +56,8 @@ export const GridPage: React.FunctionComponent<{ filters: string }> = observer(
                     <Breadcrumbs />
                 </div>
                 <GridControl
+                    // A new grid for a new search, so that it starts again on its first page.
+                    key={contextFilter.search}
                     contextFilter={contextFilter}
                     setCurrentFilter={setGridExportFilter}
                     setExportData={setGridExportColumnInfo}

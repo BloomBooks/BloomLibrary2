@@ -16,17 +16,18 @@ export interface IGridControlProps {
     ) => void;
 }
 
+const GridControlInternal = React.lazy(
+    () =>
+        import(
+            /* webpackChunkName: "gridControlInternal" */ "./GridControlInternal"
+        )
+);
+
 // This is wrapped so that we can keep all the javascript involved in the grid
 // in a separate js file, downloaded to the user's browser only if he/she needs it.
 export const GridControl: React.FunctionComponent<IGridControlProps> = (
     props
 ) => {
-    const GridControlInternal = React.lazy(
-        () =>
-            import(
-                /* webpackChunkName: "gridControlInternal" */ "./GridControlInternal"
-            )
-    );
     return (
         <React.Suspense fallback={<div>Loading Grid...</div>}>
             <GridControlInternal {...props} />

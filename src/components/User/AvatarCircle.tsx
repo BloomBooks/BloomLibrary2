@@ -13,15 +13,16 @@ export type LoggedInFirebaseUser = {
     photoURL?: string;
 };
 
+const Avatar = React.lazy(
+    () => import(/* webpackChunkName: "avatar" */ "react-avatar")
+);
+
 export const AvatarCircle: React.FunctionComponent<{
     buttonHeight: string;
     loggedInUser?: LoggedInFirebaseUser | null;
 }> = (props) => {
     const l10n = useIntl();
     const avatarColor = useTheme().palette.secondary.main;
-    const Avatar = React.lazy(
-        () => import(/* webpackChunkName: "avatar" */ "react-avatar")
-    );
     return (
         <div
             id="avatarCircle"
