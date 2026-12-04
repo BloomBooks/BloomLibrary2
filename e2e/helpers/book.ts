@@ -5,11 +5,11 @@ import type { Page } from "@playwright/test";
 // needs.
 
 /**
- * Search the library for `searchText` from the header's search box, and open the first book that
- * the results show. Returns the book's id (from its page's address). Use it when any book will do,
- * so that a test does not depend on which books dev.bloomlibrary.org holds.
+ * Search the library for `searchText` from the header's search box, and return the id of the
+ * first book that the results show, from its link. Use it when any book will do, so that a test
+ * does not depend on which books dev.bloomlibrary.org holds.
  */
-export async function openFirstSearchResult(
+export async function findFirstSearchResult(
     page: Page,
     searchText: string
 ): Promise<string> {
@@ -22,9 +22,9 @@ export async function openFirstSearchResult(
         firstBook,
         `Searching dev.bloomlibrary.org for "${searchText}" showed no book`
     ).toBeVisible({ timeout: 30_000 });
-    await firstBook.click();
-    await page.waitForURL(/\/book\/[^/?#]+/);
-    const bookId = new URL(page.url()).pathname.match(/\/book\/([^/?#]+)/)![1];
+    const href = (await firstBook.getAttribute("href")) ?? "";
+    const bookId = href.match(/\/book\/([^/?#]+)/)?.[1];
+    if (!bookId) throw new Error(`The first search result links to "${href}"`);
     return bookId;
 }
 

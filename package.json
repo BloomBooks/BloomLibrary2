@@ -16,6 +16,7 @@
         "test:old-chromium": "node scripts/old-chromium-smoke.mjs",
         "//test:e2e": "runs the end-to-end suite against dev.bloomlibrary.org's data. See e2e/README.md.",
         "test:e2e": "playwright test",
+        "test:e2e:install-browser": "playwright install --with-deps chromium",
         "storybook": "storybook dev",
         "crowdin-dangerous-upload": "crowdin upload --config src/translations/crowdin.yml",
         "crowdin-download": "crowdin download sources --config src/translations/crowdin.yml && crowdin download --config src/translations/crowdin.yml",

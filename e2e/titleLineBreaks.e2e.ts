@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures";
 import {
     getBookPageTitle,
     giveBookTitle,
-    openFirstSearchResult,
+    findFirstSearchResult,
 } from "./helpers/book";
 
 // Test case 217, "Enter & Shift-Enter in Title → Spaces on blorg":
@@ -19,13 +19,13 @@ import {
 test("a book's page shows the line breaks in its title as spaces", async ({
     page,
 }) => {
-    const bookId = await openFirstSearchResult(page, "the");
+    const bookId = await findFirstSearchResult(page, "the");
     await giveBookTitle(
         page,
         bookId,
         "Enter\nhere, Shift-Enter\u000bthere\r\nend"
     );
-    await page.reload();
+    await page.goto(`/book/${bookId}`);
 
     expect(await getBookPageTitle(page)).toBe(
         "Enter here, Shift-Enter there end"

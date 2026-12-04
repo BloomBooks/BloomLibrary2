@@ -1,8 +1,5 @@
 import { expect, test } from "./fixtures";
-import {
-    signInAsTestAccount,
-    skipIfNoTestAccountPassword,
-} from "./helpers/account";
+import { signInAsTestAccount } from "./helpers/account";
 import {
     chooseColumnFilter,
     expectColumnShown,
@@ -38,7 +35,6 @@ function expectedRows(
 test("the grid's Level column shows each book's level, and its filter shows the books at one level", async ({
     page,
 }) => {
-    skipIfNoTestAccountPassword();
     // The grid pages are for signed-in users everywhere but on localhost itself.
     await page.goto("/");
     await signInAsTestAccount(page);

@@ -1,41 +1,66 @@
 import { test as base, expect } from "@playwright/test";
-import { kDevSiteBaseUrl, kProductionParseServerHost } from "./devSite";
+import type { Request } from "@playwright/test";
+import {
+    DataSource,
+    getDataSourceForHostname,
+} from "../src/connection/DataSource";
+import { kDevSiteBaseUrl, parseServerHost } from "./devSite";
 
 // Every test imports `test` and `expect` from here, not from @playwright/test, so that the guard
 // below runs for every test.
 //
-// The guard refuses to let a test touch production's data. It checks that the run's baseURL is a
-// "dev" hostname (the site chooses its database from that), and it aborts every request that the
-// page sends to production's parse server, failing the test that sent it. A run that a developer
-// points somewhere else by mistake therefore stops before it reads or writes a real user's book.
+// The guard keeps the tests away from production's books. It refuses a run whose base address the
+// site would serve with production's data (getDataSourceForHostname, the site's own rule). Then it
+// watches every request that the test's browser sends, and fails the test that sent one that
+// reads or writes production's books:
+// - any request to production's parse server, which it also aborts;
+// - a request to the Bloom API's books (api.bloomlibrary.org/v1/books), which serves dev and
+//   production alike, without the env=dev that the site adds for dev.
+// The Bloom API's reading statistics have no dev copy, so the site reads production's; those are
+// left alone.
+// The guard listens to requests rather than relying on its route alone, because a route that a
+// test or helper adds later takes priority over this one.
+
+const kProductionParseServerHost = parseServerHost(DataSource.Prod);
+
+function readsOrWritesProductionBooks(request: Request): boolean {
+    const url = new URL(request.url());
+    if (url.hostname === kProductionParseServerHost) return true;
+    return (
+        url.hostname.endsWith("api.bloomlibrary.org") &&
+        url.pathname.includes("/books") &&
+        url.searchParams.get("env") !== "dev"
+    );
+}
+
 export const test = base.extend<{ devOnlyGuard: void }>({
     devOnlyGuard: [
-        async ({ page, baseURL }, use, testInfo) => {
+        async ({ context, baseURL }, use, testInfo) => {
             const hostname = new URL(baseURL ?? "").hostname;
-            if (!hostname.startsWith("dev"))
+            if (getDataSourceForHostname(hostname) !== DataSource.Dev)
                 throw new Error(
-                    `The end-to-end tests run only against dev.bloomlibrary.org's data, which the ` +
-                        `site uses when its hostname starts with "dev". This run's baseURL is ` +
-                        `${baseURL}; use ${kDevSiteBaseUrl}.`
+                    `The end-to-end tests run only against dev.bloomlibrary.org's data. The site ` +
+                        `serves ${baseURL} with production's data; use ${kDevSiteBaseUrl}.`
                 );
 
             const productionRequests: string[] = [];
-            await page.route(
-                (url) => url.hostname === kProductionParseServerHost,
-                async (route) => {
+            context.on("request", (request) => {
+                if (readsOrWritesProductionBooks(request))
                     productionRequests.push(
-                        `${route.request().method()} ${route.request().url()}`
+                        `${request.method()} ${request.url()}`
                     );
-                    await route.abort("blockedbyclient");
-                }
+            });
+            await context.route(
+                (url) => url.hostname === kProductionParseServerHost,
+                (route) => route.abort("blockedbyclient")
             );
 
             await use();
 
             if (productionRequests.length > 0)
                 throw new Error(
-                    `The page sent requests to production's parse server, which the suite must ` +
-                        `never touch; they were aborted. ${testInfo.title}:\n` +
+                    `The browser sent requests for production's books, which the suite must ` +
+                        `never touch. ${testInfo.title}:\n` +
                         productionRequests.join("\n")
                 );
         },

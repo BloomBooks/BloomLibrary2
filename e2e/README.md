@@ -12,9 +12,11 @@ The site picks its database from its hostname (`getDataSourceForHostname` in
 server and books, and any other, `localhost` included, uses production's. Browsers resolve
 `dev.localhost` to this machine, so the tests get the local site with dev's data.
 
-They never touch production. `fixtures.ts` refuses a run whose base address is not a `dev`
-hostname, and aborts any request that a page sends to production's parse server, failing the test
-that sent it.
+They never read or change production's books. `fixtures.ts` refuses a run whose base address the
+site would serve with production's data, and fails any test whose browser asks production's parse
+server for anything (it aborts those requests too) or asks the Bloom API about books without the
+`env=dev` that marks dev's. The site's reading statistics come from production on dev as well, and
+the guard leaves those alone.
 
 dev.bloomlibrary.org's books change as people use it, so a test does not count on finding a given
 book there. A test that reads takes any book (the first search result, say) and works out what the
@@ -27,14 +29,14 @@ nothing to the server.
 
 ```sh
 pnpm install
-pnpm exec playwright install chromium   # once per machine
+pnpm test:e2e:install-browser           # once per machine
 pnpm test:e2e                           # all of them
 pnpm test:e2e gridLevel                 # the files whose names contain "gridLevel"
 pnpm test:e2e --headed                  # watch them run
 ```
 
 The run starts the dev server itself, or uses one already on port 5175. A test that fails keeps its
-trace, screenshot and video in `test-results/`; open the trace with
+trace and screenshot in `test-results/`; open the trace with
 `pnpm exec playwright show-trace <its trace.zip>`. Give each run its own output folder when you
 want to keep its evidence (`pnpm test:e2e --output <folder>`), since every run empties the one it
 writes to.
@@ -77,10 +79,10 @@ may not change workflows) and adds the repository secret, CI does not run the su
 
 | File | What it has |
 | --- | --- |
-| `devSite.ts` | The suite's address (`dev.localhost:5175`) and dev's parse server. |
-| `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production. |
-| `helpers/account.ts` | `signInAsTestAccount(page)`, which signs in through the user menu and FirebaseUI's email form; `skipIfNoTestAccountPassword()`, which every test that signs in calls first. |
-| `helpers/book.ts` | `openFirstSearchResult(page, text)`; `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
+| `devSite.ts` | The suite's address (`dev.localhost:5175`), and each data source's parse server. |
+| `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books. |
+| `helpers/account.ts` | `signInAsTestAccount(page)`, which signs in through the user menu and FirebaseUI's email form, and skips the test when the password is not set. |
+| `helpers/book.ts` | `findFirstSearchResult(page, text)`, a book's id; `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
 | `helpers/grid.ts` | `withGridQuery(page, action)`, which returns the page of books that the grid's next query brought; `getColumnValues(page, heading)`, each row's book id and its cell in that column; `chooseColumnFilter(page, heading, choice)`; `getMatchingBooksCount(page)`; `expectColumnShown(page, heading)`. |
 
 ## The tests
