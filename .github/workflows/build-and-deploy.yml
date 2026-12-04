@@ -8,6 +8,13 @@ on:
             - embed
     workflow_dispatch: # Allows manual triggering of the workflow
 
+# Each branch deploys to its own buckets. Two deploys to one bucket must not overlap: each one's
+# cleanup step would delete the other's files (scripts/deploy-to-s3.sh). A deploy that has started
+# finishes; a newer push waits for it.
+concurrency:
+    group: deploy-${{ github.ref }}
+    cancel-in-progress: false
+
 jobs:
     build:
         runs-on: ubuntu-latest
