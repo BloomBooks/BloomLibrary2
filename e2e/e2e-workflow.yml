@@ -1,0 +1,53 @@
+name: End-to-end tests
+
+# Runs the Playwright suite in e2e/ against dev.bloomlibrary.org's data. See e2e/README.md.
+#
+# This file belongs at .github/workflows/e2e.yml. It waits here because the agent that wrote it
+# acts as a GitHub App without permission to change workflows; a person moves it into place.
+
+on:
+    pull_request:
+    workflow_dispatch:
+
+# The tests share dev.bloomlibrary.org and one test account, so one run at a time.
+concurrency:
+    group: e2e-dev-bloomlibrary
+    cancel-in-progress: false
+
+jobs:
+    e2e:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+            - name: Install Vite+ (manages Node.js and pnpm)
+              uses: voidzero-dev/setup-vp@2dec1e33f4ab2c6d5bce1b0c4607961bb1a3f7a1 # v1.12.0
+              with:
+                  version: 1.7.0
+                  node-version-file: .node-version
+                  cache: true
+
+            - name: Install dependencies
+              run: vp install --frozen-lockfile
+
+            - name: Install Playwright's Chromium
+              run: pnpm exec playwright install --with-deps chromium
+
+            - name: Run the end-to-end tests
+              run: vp run test:e2e
+              env:
+                  CI: true
+                  BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD: ${{ secrets.BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD }}
+
+            - name: Keep the report, traces and screenshots
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              with:
+                  name: e2e-report
+                  path: |
+                      playwright-report/
+                      test-results/
+                  retention-days: 14

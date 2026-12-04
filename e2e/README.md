@@ -1,0 +1,91 @@
+# Bloom Library's end-to-end tests
+
+These Playwright tests run this checkout's site in a browser and check what a person would see and
+do: search, open a book, sign in, use the grid. They are where Bloom Library's manual test cases
+(the "Test Case Runs" database in Notion) become automated tests.
+
+## What they run against
+
+The tests run the site in Vite's dev server (port 5175) and open it as `http://dev.localhost:5175`.
+The site picks its database from its hostname (`getDataSourceForHostname` in
+`src/connection/DataSource.ts`): a hostname that starts with `dev` uses dev.bloomlibrary.org's parse
+server and books, and any other, `localhost` included, uses production's. Browsers resolve
+`dev.localhost` to this machine, so the tests get the local site with dev's data.
+
+They never touch production. `fixtures.ts` refuses a run whose base address is not a `dev`
+hostname, and aborts any request that a page sends to production's parse server, failing the test
+that sent it.
+
+dev.bloomlibrary.org's books change as people use it, so a test does not count on finding a given
+book there. A test that reads takes any book (the first search result, say) and works out what the
+page should show from the data that the server sent, as `gridLevel.e2e.ts` does. A test that needs
+a book with particular data gives the site that data for a book that it found, with
+`giveBookTitle` in `helpers/book.ts`, which changes the server's answer in the browser and writes
+nothing to the server.
+
+## Running them
+
+```sh
+pnpm install
+pnpm exec playwright install chromium   # once per machine
+pnpm test:e2e                           # all of them
+pnpm test:e2e gridLevel                 # the files whose names contain "gridLevel"
+pnpm test:e2e --headed                  # watch them run
+```
+
+The run starts the dev server itself, or uses one already on port 5175. A test that fails keeps its
+trace, screenshot and video in `test-results/`; open the trace with
+`pnpm exec playwright show-trace <its trace.zip>`. Give each run its own output folder when you
+want to keep its evidence (`pnpm test:e2e --output <folder>`), since every run empties the one it
+writes to.
+
+### The test account's password
+
+Tests that sign in do so as `e2e-tester@example.org`, an ordinary account with no role on dev, the
+same one that BloomDesktop's end-to-end tests use. Its password is in the environment variable
+`BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD`: set it in your User environment from the team's password
+manager. Without it, those tests are skipped on your machine. On CI it is the repository secret of
+the same name, and a run without it fails those tests, so that a missing secret is seen.
+
+## CI
+
+`.github/workflows/e2e.yml` runs the suite on every pull request. The tests run one at a time
+(`workers: 1`), and the workflow runs one at a time across pull requests, since they share dev and
+the test account. The report and the evidence of any failure are the run's `e2e-report` artifact.
+
+Until a person moves `e2e/e2e-workflow.yml` to `.github/workflows/e2e.yml` (the agent that wrote it
+may not change workflows) and adds the repository secret, CI does not run the suite.
+
+## Adding a test
+
+1. Name the file `<what it checks>.e2e.ts` in this folder. (`.e2e.ts`, not `.spec.ts` or
+   `.test.ts`, which Vitest would try to run.)
+2. Import `test` and `expect` from `./fixtures`, never from `@playwright/test`, so that the guard
+   against production runs for your test.
+3. For a manual test case, put the case's number, title and Notion link in a comment at the top, and
+   check each of its "Verify" lines.
+4. Go through the site as a person does (clicks, typing) for the steps, and check the result from
+   what the page shows. Where what it should show depends on dev's data, work it out from the data
+   that the server sent (`withGridQuery` in `helpers/grid.ts` gives a grid's page of books).
+5. Do not wait for a fixed time. Wait for what the page will show (`expect(...).toBeVisible()`,
+   `expect.poll(...)`) or for the response that brings it (`page.waitForResponse`).
+6. Before you are done, break the code that your test checks (one line, by hand) and see the test
+   fail with a message that says what went wrong. Then put the code back.
+7. Run it at least three times in a row: `pnpm test:e2e <file> --repeat-each 3`.
+
+## Helpers
+
+| File | What it has |
+| --- | --- |
+| `devSite.ts` | The suite's address (`dev.localhost:5175`) and dev's parse server. |
+| `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production. |
+| `helpers/account.ts` | `signInAsTestAccount(page)`, which signs in through the user menu and FirebaseUI's email form; `skipIfNoTestAccountPassword()`, which every test that signs in calls first. |
+| `helpers/book.ts` | `openFirstSearchResult(page, text)`; `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
+| `helpers/grid.ts` | `withGridQuery(page, action)`, which returns the page of books that the grid's next query brought; `getColumnValues(page, heading)`, each row's book id and its cell in that column; `chooseColumnFilter(page, heading, choice)`; `getMatchingBooksCount(page)`; `expectColumnShown(page, heading)`. |
+
+## The tests
+
+| File | Manual test case |
+| --- | --- |
+| `titleLineBreaks.e2e.ts` | 217, Enter & Shift-Enter in Title → Spaces on blorg |
+| `gridLevel.e2e.ts` | 732, Level Column and Filter on the Grid |
