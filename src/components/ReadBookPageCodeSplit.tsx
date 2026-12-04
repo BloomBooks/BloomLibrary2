@@ -15,7 +15,9 @@ export const ReadBookPageCodeSplit: React.FunctionComponent<IReadBookPageProps> 
 ) => {
     return (
         <React.Suspense fallback={<div>Loading Book...</div>}>
-            <ReadBookPage {...props} />
+            {/* A new book needs a new ReadBookPage: its state is set up for one book when it
+            mounts. */}
+            <ReadBookPage key={props.id} {...props} />
         </React.Suspense>
     );
 };

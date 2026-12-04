@@ -20,7 +20,16 @@ export const CollectionStatsPageCodeSplit: React.FunctionComponent<ICollectionSt
 ) => {
     return (
         <React.Suspense fallback={<div>Loading stats...</div>}>
-            <CollectionStatsPage {...props} />
+            {/* CollectionStatsPage reads the report to show from the URL only when it mounts, so
+            a new URL (Back, Forward, a link) needs a new one. */}
+            <CollectionStatsPage
+                key={[
+                    props.collectionName,
+                    ...props.filters,
+                    props.screen,
+                ].join("/")}
+                {...props}
+            />
         </React.Suspense>
     );
 };

@@ -152,6 +152,8 @@ const BulkEditPage: React.FunctionComponent<IBulkEditPageProps> = observer(
                     operations[selectedOperation].control}
 
                 <GridControl
+                    // A new grid after each bulk change, so that it queries the changed books again.
+                    key={refreshIndex}
                     showFilterSpec={true}
                     // the need to preserve the grid's filter state this way this is related to the problem described on the comment above class FilterHolder
                     initialGridFilters={staticCurrentFilter.gridColumnFilters}

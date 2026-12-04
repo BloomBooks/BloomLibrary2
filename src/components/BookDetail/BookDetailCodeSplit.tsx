@@ -15,7 +15,9 @@ export const BookDetailCodeSplit: React.FunctionComponent<IBookDetailProps> = (
 ) => {
     return (
         <React.Suspense fallback={<div>Loading book information...</div>}>
-            <BookDetail {...props} />
+            {/* A new book (e.g. a Related Books link) needs a new BookDetail: its book query and
+            state are set up when it mounts. */}
+            <BookDetail key={props.id} {...props} />
         </React.Suspense>
     );
 };
