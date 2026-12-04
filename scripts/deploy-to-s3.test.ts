@@ -47,45 +47,33 @@ describe.skipIf(!existsSync(bash))("deploy-to-s3.sh", () => {
     it("uploads every file before it removes anything", () => {
         const { status, calls } = deploy("alpha.bloomlibrary.org");
         expect(status).toBe(0);
-        expect(calls).toHaveLength(3);
-        const removing = calls.map(
-            (call) => call.startsWith("s3 rm") || call.includes("--delete")
-        );
-        expect(removing).toEqual([false, false, true]);
-        expect(calls[0]).toMatch(
-            /^s3 cp build s3:\/\/alpha\.bloomlibrary\.org /
-        );
-        expect(calls[1]).toMatch(
-            /^s3 cp build s3:\/\/alpha\.bloomlibrary\.org /
-        );
-        expect(calls[2]).toMatch(
-            /^s3 sync build s3:\/\/alpha\.bloomlibrary\.org /
-        );
+        // Only sync --delete removes anything, and it comes last.
+        expect(
+            calls.map((call) => call.split(" ").slice(0, 4).join(" "))
+        ).toEqual([
+            "s3 cp build s3://alpha.bloomlibrary.org",
+            "s3 cp build s3://alpha.bloomlibrary.org",
+            "s3 sync build s3://alpha.bloomlibrary.org",
+        ]);
+        expect(calls[2]).toContain("--delete");
+        // With no options, it removes from the whole bucket and treats robots.txt like any file.
+        expect(calls[2]).not.toContain("--exclude */*");
+        expect(calls.join("\n")).not.toContain("robots.txt");
     });
 
-    it("removes from the whole bucket unless told to keep other folders", () => {
-        const whole = deploy("alpha.bloomlibrary.org").calls[2];
-        expect(whole).not.toContain("--exclude */*");
-
-        const limited = deploy("bloomlibrary.org", "--keep-other-folders")
-            .calls[2];
-        expect(limited).toContain(
-            "--exclude */* --include static/* --include bloom-player/* --include translations/*"
-        );
-    });
-
-    it("neither uploads nor removes robots.txt when told to keep it", () => {
-        const { calls } = deploy(
+    it("keeps other folders and robots.txt when told to", () => {
+        const { status, calls } = deploy(
             "bloomlibrary.org",
             "--keep-other-folders",
             "--keep-robots-txt"
         );
+        expect(status).toBe(0);
         expect(calls).toHaveLength(3);
+        expect(calls[2]).toContain(
+            "--exclude */* --include static/* --include bloom-player/* --include translations/*"
+        );
         for (const call of calls) {
             expect(call.endsWith("--exclude robots.txt")).toBe(true);
-        }
-        for (const call of deploy("dev.bloomlibrary.org").calls) {
-            expect(call).not.toContain("robots.txt");
         }
     });
 
