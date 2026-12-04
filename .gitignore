@@ -35,3 +35,7 @@ src/translations/*
 !src/translations/BloomLibrary.org
 # Then ignore Contentful files within BloomLibrary.org
 src/translations/BloomLibrary.org/Contentful*
+
+# Playwright end-to-end runs (see e2e/README.md)
+/test-results
+/playwright-report
