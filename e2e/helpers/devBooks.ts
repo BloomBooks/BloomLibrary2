@@ -25,8 +25,16 @@ const kParse = createParseConnection(DataSource.Dev);
 /** What a made book's records say made it, so that a later run can find one left behind. */
 const kMadeBookUpdateSource = "BloomLibrary2 e2e test";
 
+/** The bucket that Bloom uploads dev's books to. */
+const kDevUploadBucketUrl =
+    "https://s3.amazonaws.com/BloomLibraryBooks-Sandbox/";
+
 /** The updateSource of the empty record that Bloom's uploads, and makeDevBook, create first. */
 const kCreatingUpdateSource = "BloomDesktop via API";
+
+/** A tag on that empty record, until it is filled in, that tells it from one of Bloom's own
+ * uploads: BloomDesktop's end-to-end suite uploads books as the same test account. */
+const kHalfMadeTag = "bloomlibrary2-e2e:half-made";
 
 /** Every made book's title starts with this, so that a person who sees one on dev knows it. */
 const kMadeBookTitlePrefix = "E2E test book";
@@ -196,6 +204,7 @@ export async function makeDevBook(
             // new book, but it makes the parse server mark the book "New", for the harvester.
             // Out of circulation, the book is hidden from dev's harvester until it is filled in.
             updateSource: kCreatingUpdateSource,
+            tags: [kHalfMadeTag],
             inCirculation: false,
         },
         session.sessionToken
@@ -236,8 +245,8 @@ async function fillInMadeBook(
             harvesterMajorVersion: kHarvesterVersionNoneReaches,
             harvesterMinorVersion: 0,
             ...(state.show ? { show: state.show } : {}),
-            // Leave out the tag that the parse server gave the empty record, which says that the
-            // book waits for a moderator to look at it.
+            // Leave out the empty record's tags: kHalfMadeTag, and the one that the parse server
+            // gave it, which says that the book waits for a moderator to look at it.
             tags: [],
             updateSource: kMadeBookUpdateSource,
         },
@@ -271,8 +280,11 @@ export async function deleteBooksLeftBehind(
 ): Promise<void> {
     const where = {
         uploader: testAccountPointer(session),
-        // A run stopped between makeDevBook's two writes leaves the first one's updateSource.
-        updateSource: { $in: [kMadeBookUpdateSource, kCreatingUpdateSource] },
+        $or: [
+            { updateSource: kMadeBookUpdateSource },
+            // A run stopped between makeDevBook's two writes leaves the first one's record.
+            { updateSource: kCreatingUpdateSource, tags: kHalfMadeTag },
+        ],
         createdAt: {
             $lt: {
                 __type: "Date",
@@ -342,12 +354,14 @@ export async function findHarvestedDevBookWithPdf(
     );
     for (const book of found.results ?? []) {
         const baseUrl: string = book.baseUrl;
+        // Any uploader writes their own baseUrl, so the test fetches only from dev's own bucket.
+        if (!baseUrl.startsWith(kDevUploadBucketUrl)) continue;
         // The PDF is in the book's folder, named after the folder (getRawBookNameFromUrl in
         // src/components/BookDetail/ArtifactHelper.ts).
         const folder = baseUrl.replace(/%2f$/i, "").split(/%2f/i).pop();
         if (!folder) continue;
         const pdfUrl = `${baseUrl}${folder}.pdf`;
-        const head = await fetch(pdfUrl, { method: "HEAD" });
+        const head = await fetch(pdfUrl, { method: "HEAD", redirect: "error" });
         if (!head.ok) continue;
         const fields: Record<string, unknown> = {};
         for (const key of kFieldsThatDescribeFiles)

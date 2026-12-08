@@ -63,9 +63,9 @@ export const test = base.extend<{ devOnlyGuard: void; devBooks: DevBooks }>({
     // leaves it alone.)
     devBooks: async ({}, giveToTest) => {
         const session = await signInToDevParse();
-        await deleteBooksLeftBehind(session);
         const made: MadeBook[] = [];
         try {
+            await deleteBooksLeftBehind(session);
             await giveToTest({
                 make: async (state) => {
                     const book = await makeDevBook(session, state);
@@ -76,13 +76,26 @@ export const test = base.extend<{ devOnlyGuard: void; devBooks: DevBooks }>({
                     findHarvestedDevBookWithPdf(session),
             });
         } finally {
-            for (const book of made) await deleteDevBook(session, book.id);
-            const left = await countMadeBooks(made.map((book) => book.id));
-            await signOutOfDevParse(session);
-            if (left > 0)
-                throw new Error(
-                    `${left} of the books that this test made are still on dev after deleting them.`
+            try {
+                // Every book gets its delete, even when another's fails.
+                const deletes = await Promise.allSettled(
+                    made.map((book) => deleteDevBook(session, book.id))
                 );
+                const left = await countMadeBooks(made.map((book) => book.id));
+                if (left > 0)
+                    throw new Error(
+                        `${left} of the books that this test made are still on dev after ` +
+                            `deleting them. ${deletes
+                                .map((result) =>
+                                    result.status === "rejected"
+                                        ? String(result.reason)
+                                        : ""
+                                )
+                                .join(" ")}`
+                    );
+            } finally {
+                await signOutOfDevParse(session);
+            }
         }
     },
     devOnlyGuard: [
