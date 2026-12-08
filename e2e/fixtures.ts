@@ -5,6 +5,18 @@ import {
     getDataSourceForHostname,
 } from "../src/connection/DataSource";
 import { kDevSiteBaseUrl, parseServerHost } from "./devSite";
+import {
+    BookState,
+    countMadeBooks,
+    deleteBooksLeftBehind,
+    deleteDevBook,
+    findHarvestedDevBookWithPdf,
+    HarvestedDevBook,
+    MadeBook,
+    makeDevBook,
+    signInToDevParse,
+    signOutOfDevParse,
+} from "./helpers/devBooks";
 
 // Every test imports `test` and `expect` from here, not from @playwright/test, so that the guard
 // below runs for every test.
@@ -33,7 +45,59 @@ function readsOrWritesProductionBooks(request: Request): boolean {
     );
 }
 
-export const test = base.extend<{ devOnlyGuard: void }>({
+/** What the `devBooks` fixture gives a test. */
+export interface DevBooks {
+    /** Write a book on dev, owned by the test account, in this state; see helpers/devBooks.ts. */
+    make(state: BookState): Promise<MadeBook>;
+    /** A book that dev's harvester processed, with a PDF, that someone other than the test account
+     * uploaded: a made book can borrow its files, and a test can use it as a book that the test
+     * account does not own. */
+    findHarvestedBookWithPdf(): Promise<HarvestedDevBook>;
+}
+
+export const test = base.extend<{ devOnlyGuard: void; devBooks: DevBooks }>({
+    // Signs in to dev's parse server as the test account, for the books that the test makes, and
+    // deletes them when the test ends, whether it passed or not. It first deletes any books that a
+    // stopped run left behind. A test that has no password skips here, as signing in does.
+    // (Its second parameter is Playwright's `use`, named otherwise so that the React hook rule
+    // leaves it alone.)
+    devBooks: async ({}, giveToTest) => {
+        const session = await signInToDevParse();
+        const made: MadeBook[] = [];
+        try {
+            await deleteBooksLeftBehind(session);
+            await giveToTest({
+                make: async (state) => {
+                    const book = await makeDevBook(session, state);
+                    made.push(book);
+                    return book;
+                },
+                findHarvestedBookWithPdf: () =>
+                    findHarvestedDevBookWithPdf(session),
+            });
+        } finally {
+            try {
+                // Every book gets its delete, even when another's fails.
+                const deletes = await Promise.allSettled(
+                    made.map((book) => deleteDevBook(session, book.id))
+                );
+                const left = await countMadeBooks(made.map((book) => book.id));
+                if (left > 0)
+                    throw new Error(
+                        `${left} of the books that this test made are still on dev after ` +
+                            `deleting them. ${deletes
+                                .map((result) =>
+                                    result.status === "rejected"
+                                        ? String(result.reason)
+                                        : ""
+                                )
+                                .join(" ")}`
+                    );
+            } finally {
+                await signOutOfDevParse(session);
+            }
+        }
+    },
     devOnlyGuard: [
         async ({ context, baseURL }, use, testInfo) => {
             const hostname = new URL(baseURL ?? "").hostname;

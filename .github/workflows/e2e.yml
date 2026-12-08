@@ -7,7 +7,9 @@ on:
     workflow_dispatch:
 
 # A new push to a branch makes its earlier run moot. Runs of different branches go on side by
-# side, since the tests write nothing to dev.bloomlibrary.org. Do not share one group across
+# side: the only books that a run writes to dev.bloomlibrary.org are the ones that its tests make,
+# each with its own title, and a run deletes no book that another run made in the last half hour
+# (see "Books that a test makes on dev" in e2e/README.md). Do not share one group across
 # branches to make them wait their turn: GitHub keeps one waiting run per group and cancels it
 # when another arrives, so a branch's run would be dropped.
 concurrency:

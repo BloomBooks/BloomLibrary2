@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<!--
+    A small harvested book with each kind of link that test case 832 checks in READ: a hyperlink in
+    text, navigation buttons to a page of this book, to another book and to a web address, and a
+    Book Grid page. The markup follows what Bloom writes for each (hyperlinks in text: BloomField;
+    buttons: CanvasElementFactories.addNavigationLabelButtonElement; the grid: linkGrid.ts, all in
+    BloomDesktop). serveTestBook (helpers/harvestedFiles.ts) puts the linked book's id in place of
+    {{linkedBookInstanceId}}.
+-->
+<html>
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            name="Generator"
+            content="Bloom Version 6.6 (BloomLibrary2 end-to-end test book)"
+        />
+        <meta name="BloomFormatVersion" content="2.1" />
+        <meta name="bloom-digital-creator" content="harvester" />
+        <title>Links</title>
+        <style type="text/css">
+            /* What Bloom's stylesheets give these pages: a Device16x9Portrait page's size, and a
+           canvas whose elements sit where their style puts them. */
+            .bloom-page {
+                background-color: white;
+                width: 100mm;
+                height: 177.77mm;
+                position: relative;
+            }
+            .marginBox {
+                position: absolute;
+                top: 5mm;
+                left: 5mm;
+                right: 5mm;
+                bottom: 5mm;
+            }
+            .bloom-canvas {
+                position: relative;
+                width: 100%;
+                height: 100%;
+            }
+            .bloom-canvas-element {
+                position: absolute;
+            }
+            .bloom-canvas-button {
+                border: 2px solid #1d94a4;
+                padding: 4px;
+            }
+            .bloom-bookButton {
+                display: inline-block;
+                border: 2px solid #1d94a4;
+                padding: 4px;
+            }
+        </style>
+    </head>
+    <body data-l1="en" data-media="bloomReader">
+        <div id="bloomDataDiv">
+            <div data-book="bookTitle" lang="en"><p>Links</p></div>
+            <div data-book="contentLanguage1" lang="*">en</div>
+        </div>
+
+        <div
+            class="bloom-page numberedPage customPage Device16x9Portrait bloom-monolingual"
+            data-page=""
+            id="2c0dd84e-58f4-4b47-9d5b-5f0ab0f0a001"
+            data-page-number="1"
+            lang=""
+        >
+            <div class="marginBox">
+                <div
+                    class="bloom-translationGroup"
+                    data-default-languages="auto"
+                >
+                    <div
+                        class="bloom-editable normal-style bloom-content1 bloom-visibility-code-on"
+                        lang="en"
+                    >
+                        <p>
+                            This page has a
+                            <a href="https://example.org/text-link"
+                                >text hyperlink</a
+                            >.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div
+            class="bloom-page numberedPage customPage Device16x9Portrait bloom-monolingual"
+            data-page=""
+            id="2c0dd84e-58f4-4b47-9d5b-5f0ab0f0a002"
+            data-page-number="2"
+            lang=""
+        >
+            <div class="marginBox">
+                <div class="bloom-canvas">
+                    <div
+                        class="bloom-canvas-element bloom-canvas-button bloom-noAutoHeight"
+                        style="
+                            left: 10px;
+                            top: 10px;
+                            width: 200px;
+                            height: 50px;
+                        "
+                        data-href="#2c0dd84e-58f4-4b47-9d5b-5f0ab0f0a004"
+                    >
+                        <div
+                            class="bloom-translationGroup"
+                            data-default-languages="V"
+                        >
+                            <div
+                                class="bloom-editable bloom-content1 bloom-visibility-code-on"
+                                lang="en"
+                            >
+                                <p>Button to page four</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div
+                        class="bloom-canvas-element bloom-canvas-button bloom-noAutoHeight"
+                        style="
+                            left: 10px;
+                            top: 80px;
+                            width: 200px;
+                            height: 50px;
+                        "
+                        data-href="/book/{{linkedBookInstanceId}}"
+                    >
+                        <div
+                            class="bloom-translationGroup"
+                            data-default-languages="V"
+                        >
+                            <div
+                                class="bloom-editable bloom-content1 bloom-visibility-code-on"
+                                lang="en"
+                            >
+                                <p>Button to the linked book</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div
+                        class="bloom-canvas-element bloom-canvas-button bloom-noAutoHeight"
+                        style="
+                            left: 10px;
+                            top: 150px;
+                            width: 200px;
+                            height: 50px;
+                        "
+                        data-href="https://example.org/navigation-button"
+                    >
+                        <div
+                            class="bloom-translationGroup"
+                            data-default-languages="V"
+                        >
+                            <div
+                                class="bloom-editable bloom-content1 bloom-visibility-code-on"
+                                lang="en"
+                            >
+                                <p>Button to a web page</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div
+            class="bloom-page numberedPage customPage Device16x9Portrait bloom-monolingual"
+            data-page=""
+            id="2c0dd84e-58f4-4b47-9d5b-5f0ab0f0a003"
+            data-page-number="3"
+            lang=""
+        >
+            <div class="marginBox">
+                <div class="bloom-canvas">
+                    <div
+                        class="bloom-canvas-element"
+                        style="
+                            left: 10px;
+                            top: 10px;
+                            width: 300px;
+                            height: 200px;
+                        "
+                    >
+                        <div tabindex="0" class="bloom-link-grid" lang="en">
+                            <div
+                                class="bloom-bookButton"
+                                data-href="/book/{{linkedBookInstanceId}}"
+                                data-bloom-book-id="{{linkedBookInstanceId}}"
+                            >
+                                <p>Grid link to the linked book</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div
+            class="bloom-page numberedPage customPage Device16x9Portrait bloom-monolingual"
+            data-page=""
+            id="2c0dd84e-58f4-4b47-9d5b-5f0ab0f0a004"
+            data-page-number="4"
+            lang=""
+        >
+            <div class="marginBox">
+                <div
+                    class="bloom-translationGroup"
+                    data-default-languages="auto"
+                >
+                    <div
+                        class="bloom-editable normal-style bloom-content1 bloom-visibility-code-on"
+                        lang="en"
+                    >
+                        <p>This is page four.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </body>
+</html>
