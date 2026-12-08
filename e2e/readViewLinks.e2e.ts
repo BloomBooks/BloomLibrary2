@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { FrameLocator, Page } from "@playwright/test";
+import type { FrameLocator, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
     kTestBookShow,
@@ -36,27 +36,43 @@ function player(page: Page): FrameLocator {
 }
 
 /**
- * Turn to the next page with bloom-player's arrow, and wait until the page with `text` is the one
- * that shows. (The player keeps the pages on either side in the document, off screen, so the test
- * looks for text in the viewport, not text that is merely there.)
- *
- * Just after the player opens a book at a page other than the first (as Back from another book
- * does), it can ignore a click on the arrow while it settles, so the click is made again when the
- * page has not turned within a few seconds. A click that did turn the page makes the text show, so
- * no click is repeated after the page turned.
+ * The player's text `text`. The player keeps the pages on either side in the document, off screen,
+ * so the test checks that such text is in the viewport, not merely there.
  */
+function onScreen(page: Page, text: string): Locator {
+    return player(page).getByText(text).first();
+}
+
+function nextPageArrow(page: Page): Locator {
+    return player(page).locator(".swiper-button-next").first();
+}
+
+/** Turn to the next page with the player's arrow, and wait until the page with `text` shows. */
 async function turnToNextPage(page: Page, text: string): Promise<void> {
-    const target = player(page).getByText(text).first();
+    await nextPageArrow(page).click();
+    await expect(onScreen(page, text)).toBeInViewport();
+}
+
+/**
+ * Turn to the next page just after Back has brought the player back from another book. The player
+ * then reopens this book at the page that the reader left, and while it settles it can ignore a
+ * click on the arrow, so the click is made again when the page has not turned within a few
+ * seconds. A click that did turn the page makes the text show, so no click is repeated after it.
+ */
+async function turnToNextPageAfterBack(
+    page: Page,
+    text: string
+): Promise<void> {
     await expect(async () => {
-        await player(page).locator(".swiper-button-next").first().click();
-        await expect(target).toBeInViewport({ timeout: 4000 });
+        await nextPageArrow(page).click();
+        await expect(onScreen(page, text)).toBeInViewport({ timeout: 4000 });
     }).toPass({ timeout: 20_000 });
 }
 
 /** Click `link` in the player, and return the address of the tab that it opens. */
 async function addressOfTabOpenedBy(page: Page, linkText: string) {
     const newTab = page.context().waitForEvent("page");
-    await player(page).getByText(linkText).first().click();
+    await onScreen(page, linkText).click();
     const tab = await newTab;
     await tab.waitForLoadState("domcontentloaded");
     const address = tab.url();
@@ -101,12 +117,10 @@ test("READ follows each kind of link in a harvested book, and Back returns from 
         show: kTestBookShow,
     });
 
-    const onScreen = (text: string) => player(page).getByText(text).first();
-
     await test.step("READ opens the book", async () => {
         await page.goto(`/book/${linksBook.id}`);
         await page.getByRole("button", { name: /^READ/ }).first().click();
-        await expect(onScreen(kLinksBookPages.textLink)).toBeInViewport({
+        await expect(onScreen(page, kLinksBookPages.textLink)).toBeInViewport({
             timeout: 60_000,
         });
     });
@@ -130,31 +144,37 @@ test("READ follows each kind of link in a harvested book, and Back returns from 
     await test.step(
         "a navigation button to a page goes there, and Back returns",
         async () => {
-            await onScreen("Button to page four").click();
-            await expect(onScreen(kLinksBookPages.pageFour)).toBeInViewport();
+            await onScreen(page, kLinksBookPages.buttons).click();
+            await expect(
+                onScreen(page, kLinksBookPages.pageFour)
+            ).toBeInViewport();
             await player(page).getByTestId("history-back-button").click();
-            await expect(onScreen(kLinksBookPages.buttons)).toBeInViewport();
+            await expect(
+                onScreen(page, kLinksBookPages.buttons)
+            ).toBeInViewport();
         }
     );
 
     await test.step(
         "a navigation button to another book opens it, and Back returns",
         async () => {
-            await onScreen("Button to the linked book").click();
-            await expect(onScreen(kLinkedBookText)).toBeInViewport({
+            await onScreen(page, "Button to the linked book").click();
+            await expect(onScreen(page, kLinkedBookText)).toBeInViewport({
                 timeout: 30_000,
             });
             await player(page).getByTestId("history-back-button").click();
-            await expect(onScreen(kLinksBookPages.buttons)).toBeInViewport({
+            await expect(
+                onScreen(page, kLinksBookPages.buttons)
+            ).toBeInViewport({
                 timeout: 30_000,
             });
         }
     );
 
     await test.step("a Book Grid page's button opens its book", async () => {
-        await turnToNextPage(page, kLinksBookPages.grid);
-        await onScreen(kLinksBookPages.grid).click();
-        await expect(onScreen(kLinkedBookText)).toBeInViewport({
+        await turnToNextPageAfterBack(page, kLinksBookPages.grid);
+        await onScreen(page, kLinksBookPages.grid).click();
+        await expect(onScreen(page, kLinkedBookText)).toBeInViewport({
             timeout: 30_000,
         });
     });

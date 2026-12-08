@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BrowserContext } from "@playwright/test";
+import { getHarvesterBaseUrlFromBaseUrl } from "../../src/model/BookUrlUtils";
 
 // Giving the browser the harvested files of a test book that is kept in this repository
 // (e2e/testBooks), in place of files on S3.
@@ -35,7 +36,10 @@ export const kTestBookShow = { readOnline: { harvester: true } };
 
 /** Where the site looks for the harvested files of a book whose baseUrl is testBookBaseUrl(id). */
 function harvestedFolderUrl(bookInstanceId: string): string {
-    return `https://s3.amazonaws.com/bloomharvest-sandbox/${kTestBooksS3Folder}%2f${bookInstanceId}/`;
+    return getHarvesterBaseUrlFromBaseUrl(
+        testBookBaseUrl(bookInstanceId),
+        false
+    )!;
 }
 
 export interface TestBook {

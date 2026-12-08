@@ -63,7 +63,6 @@ export const test = base.extend<{ devOnlyGuard: void; devBooks: DevBooks }>({
     // leaves it alone.)
     devBooks: async ({}, giveToTest) => {
         const session = await signInToDevParse();
-        if (!session) return; // the test was skipped
         await deleteBooksLeftBehind(session);
         const made: MadeBook[] = [];
         try {

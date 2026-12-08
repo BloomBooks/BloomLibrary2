@@ -15,11 +15,10 @@ export const kTestAccountEmail = "e2e-tester@example.org";
 const kPasswordEnvVar = "BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD";
 
 /**
- * The test account's password. Without it, the running test is skipped on a developer's machine
- * (and this returns undefined), and fails on CI, where a missing password is a missing
- * organization secret.
+ * The test account's password. Without it, the running test is skipped on a developer's machine,
+ * and fails on CI, where a missing password is a missing organization secret.
  */
-export function getTestAccountPasswordOrSkip(): string | undefined {
+export function getTestAccountPassword(): string {
     const password = process.env[kPasswordEnvVar];
     if (password) return password;
     if (process.env.CI)
@@ -32,7 +31,8 @@ export function getTestAccountPasswordOrSkip(): string | undefined {
         `${kPasswordEnvVar} is not set. Set it from the team's password manager to run the ` +
             `tests that sign in to dev.bloomlibrary.org as ${kTestAccountEmail}.`
     );
-    return undefined;
+    // test.skip throws to stop the test, so this is never reached.
+    throw new Error("test.skip did not stop the test.");
 }
 
 /**
@@ -44,8 +44,7 @@ export function getTestAccountPasswordOrSkip(): string | undefined {
  * Without the password, the test is skipped on a developer's machine, and fails on CI.
  */
 export async function signInAsTestAccount(page: Page): Promise<void> {
-    const password = getTestAccountPasswordOrSkip();
-    if (!password) return;
+    const password = getTestAccountPassword();
 
     await page.locator("[aria-controls='login-menu']").click();
     await page.locator("#login-menu").getByRole("menuitem").click();

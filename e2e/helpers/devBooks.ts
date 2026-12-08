@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DataSource } from "../../src/connection/DataSource";
 import { createParseConnection } from "../../src/connection/ParseConnectionConfig";
 import { kDevSiteBaseUrl } from "../devSite";
-import { kTestAccountEmail, getTestAccountPasswordOrSkip } from "./account";
+import { kTestAccountEmail, getTestAccountPassword } from "./account";
 
 // Making books on dev.bloomlibrary.org in a state that a test chooses, and deleting them after.
 //
@@ -23,10 +23,13 @@ import { kTestAccountEmail, getTestAccountPasswordOrSkip } from "./account";
 const kParse = createParseConnection(DataSource.Dev);
 
 /** What a made book's records say made it, so that a later run can find one left behind. */
-export const kMadeBookUpdateSource = "BloomLibrary2 e2e test";
+const kMadeBookUpdateSource = "BloomLibrary2 e2e test";
+
+/** The updateSource of the empty record that Bloom's uploads, and makeDevBook, create first. */
+const kCreatingUpdateSource = "BloomDesktop via API";
 
 /** Every made book's title starts with this, so that a person who sees one on dev knows it. */
-export const kMadeBookTitlePrefix = "E2E test book";
+const kMadeBookTitlePrefix = "E2E test book";
 
 /** A book that a run made and has not deleted yet, after this long, was left behind by a run that
  * was stopped; the next run deletes it. Long enough that no test still running uses it. */
@@ -35,26 +38,26 @@ const kLeftBehindAfterMs = 30 * 60 * 1000;
 /** The harvester's major version that a made book claims to be harvested by (see makeDevBook). */
 const kHarvesterVersionNoneReaches = 999;
 
-export interface ParseSession {
+interface ParseSession {
     userId: string;
     sessionToken: string;
+}
+
+/** The test account, as a book record's `uploader` names it. */
+function testAccountPointer(session: ParseSession) {
+    return { __type: "Pointer", className: "_User", objectId: session.userId };
 }
 
 export interface MadeBook {
     /** The book's id on the parse server, which the site's book page uses (`/book/<id>`). */
     id: string;
-    /** The id that Bloom gives a book, which a link from another book uses (`/book/<it>`). */
-    bookInstanceId: string;
     title: string;
-    baseUrl: string;
 }
 
 /** A book that dev's harvester processed, whose files a made book can borrow. */
 export interface HarvestedDevBook {
     id: string;
     baseUrl: string;
-    /** The address of the PDF that Bloom uploaded with it. */
-    pdfUrl: string;
     /** The record's fields that say what files the book has and how to show them. */
     fields: Record<string, unknown>;
 }
@@ -66,8 +69,9 @@ export interface BookState {
     filesFrom?: HarvestedDevBook;
     /** Where the book's files are, when it borrows none; a folder that holds nothing will do. */
     baseUrl?: string;
-    /** "Done" by default, which the site takes as harvested. */
-    harvestState?: "Done" | "Failed" | "New" | "Updated" | "InProgress";
+    /** "Done" by default, which the site takes as harvested. Dev's harvester takes any book in
+     * circulation that is "New" or "Updated", so a made book is never in those states. */
+    harvestState?: "Done" | "Failed";
     harvestLog?: string[];
     /** Which of the harvester's artifacts the site offers, as the record's `show` field has it
      * (src/model/ArtifactVisibilitySettings.ts); by default, those of `filesFrom`. */
@@ -96,10 +100,17 @@ async function parseRequest(
     });
     const text = await response.text();
     if (!response.ok)
-        throw new Error(
+        throw new ParseError(
+            response.status,
             `${method} ${kParse.url}${path} answered ${response.status}: ${text}`
         );
     return text ? JSON.parse(text) : {};
+}
+
+class ParseError extends Error {
+    constructor(readonly status: number, message: string) {
+        super(message);
+    }
 }
 
 // The key of the site's Firebase project, as src/authentication/firebase/firebase.ts has it.
@@ -109,11 +120,10 @@ const kFirebaseApiKey = "AIzaSyACJ7fi7_Rg_bFgTIacZef6OQckr6QKoTY";
  * Sign in to dev's parse server as the test account, the way the site does after FirebaseUI's
  * form: get a Firebase token for the account's email and password, then hand it to the parse
  * server (connectParseServer in src/connection/ParseServerConnection.ts). Without the password it
- * skips the test (or fails it on CI), as signing in through the page does, and returns undefined.
+ * skips the test (or fails it on CI), as signing in through the page does.
  */
-export async function signInToDevParse(): Promise<ParseSession | undefined> {
-    const password = getTestAccountPasswordOrSkip();
-    if (!password) return undefined;
+export async function signInToDevParse(): Promise<ParseSession> {
+    const password = getTestAccountPassword();
     const firebase = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${kFirebaseApiKey}`,
         {
@@ -173,7 +183,6 @@ export async function makeDevBook(
 ): Promise<MadeBook> {
     const title =
         state.title ?? `${kMadeBookTitlePrefix} ${new Date().toISOString()}`;
-    const bookInstanceId = state.bookInstanceId ?? randomUUID();
     const baseUrl = state.filesFrom?.baseUrl ?? state.baseUrl;
     if (!baseUrl) throw new Error("A made book needs filesFrom or a baseUrl.");
     const created = await parseRequest(
@@ -181,21 +190,34 @@ export async function makeDevBook(
         "classes/books",
         {
             title,
-            bookInstanceId,
-            uploader: {
-                __type: "Pointer",
-                className: "_User",
-                objectId: session.userId,
-            },
+            bookInstanceId: state.bookInstanceId ?? randomUUID(),
+            uploader: testAccountPointer(session),
             // This is the one updateSource that creates a book without emailing the team about a
             // new book, but it makes the parse server mark the book "New", for the harvester.
             // Out of circulation, the book is hidden from dev's harvester until it is filled in.
-            updateSource: "BloomDesktop via API",
+            updateSource: kCreatingUpdateSource,
             inCirculation: false,
         },
         session.sessionToken
     );
     const id: string = created.objectId;
+    try {
+        await fillInMadeBook(session, id, state, title, baseUrl);
+    } catch (error) {
+        // The caller never gets the half-made book's id, so it cannot delete it.
+        await deleteDevBook(session, id);
+        throw error;
+    }
+    return { id, title };
+}
+
+async function fillInMadeBook(
+    session: ParseSession,
+    id: string,
+    state: BookState,
+    title: string,
+    baseUrl: string
+): Promise<void> {
     await parseRequest(
         "PUT",
         `classes/books/${id}`,
@@ -221,19 +243,23 @@ export async function makeDevBook(
         },
         session.sessionToken
     );
-    return { id, bookInstanceId, title, baseUrl };
 }
 
+/** Delete a made book. A book that is already gone (another run deleted it) counts as deleted. */
 export async function deleteDevBook(
     session: ParseSession,
     id: string
 ): Promise<void> {
-    await parseRequest(
-        "DELETE",
-        `classes/books/${id}`,
-        undefined,
-        session.sessionToken
-    );
+    try {
+        await parseRequest(
+            "DELETE",
+            `classes/books/${id}`,
+            undefined,
+            session.sessionToken
+        );
+    } catch (error) {
+        if (!(error instanceof ParseError && error.status === 404)) throw error;
+    }
 }
 
 /**
@@ -244,12 +270,9 @@ export async function deleteBooksLeftBehind(
     session: ParseSession
 ): Promise<void> {
     const where = {
-        uploader: {
-            __type: "Pointer",
-            className: "_User",
-            objectId: session.userId,
-        },
-        updateSource: kMadeBookUpdateSource,
+        uploader: testAccountPointer(session),
+        // A run stopped between makeDevBook's two writes leaves the first one's updateSource.
+        updateSource: { $in: [kMadeBookUpdateSource, kCreatingUpdateSource] },
         createdAt: {
             $lt: {
                 __type: "Date",
@@ -269,7 +292,7 @@ export async function deleteBooksLeftBehind(
         await deleteDevBook(session, book.objectId);
 }
 
-/** Whether the test account owns a book that a run made, for checking that a test cleaned up. */
+/** How many of the books with these ids are still on dev, for checking that a test cleaned up. */
 export async function countMadeBooks(ids: string[]): Promise<number> {
     if (ids.length === 0) return 0;
     const where = { objectId: { $in: ids } };
@@ -308,13 +331,7 @@ export async function findHarvestedDevBookWithPdf(
         harvestState: "Done",
         inCirculation: true,
         baseUrl: { $exists: true },
-        uploader: {
-            $ne: {
-                __type: "Pointer",
-                className: "_User",
-                objectId: session.userId,
-            },
-        },
+        uploader: { $ne: testAccountPointer(session) },
     };
     const found = await parseRequest(
         "GET",
@@ -335,7 +352,7 @@ export async function findHarvestedDevBookWithPdf(
         const fields: Record<string, unknown> = {};
         for (const key of kFieldsThatDescribeFiles)
             if (book[key] !== undefined) fields[key] = book[key];
-        return { id: book.objectId, baseUrl, pdfUrl, fields };
+        return { id: book.objectId, baseUrl, fields };
     }
     throw new Error(
         "dev.bloomlibrary.org has no recently harvested book with an uploaded PDF among the 20 " +
