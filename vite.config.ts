@@ -1,10 +1,19 @@
 import { defineConfig, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import legacy from "@vitejs/plugin-legacy";
 import svgr from "vite-plugin-svgr";
+import browserslistToEsbuild from "browserslist-to-esbuild";
 import { build as esbuild } from "esbuild";
 import fs from "fs";
 import path from "path";
 import { sentryRelease } from "./src/sentryRelease";
+import packageJson from "./package.json";
+
+// The oldest browsers we support. "browserslist" in package.json is the one place they are set;
+// see "Browser support" in AGENTS.md for everything that must change with it.
+const supportedBrowsers = packageJson.browserslist;
+// The same browsers as esbuild targets, e.g. "chrome64", so that newer syntax (e.g. `?.`) is lowered.
+const esbuildTargets = browserslistToEsbuild(supportedBrowsers);
 
 export default defineConfig(() => {
     return {
@@ -47,6 +56,7 @@ export default defineConfig(() => {
             outDir: "build",
             // Before we used vite, assets went into "static", so we're keeping it that way to minimize CD changes.
             assetsDir: "static",
+            target: esbuildTargets,
         },
 
         plugins: [
@@ -58,6 +68,13 @@ export default defineConfig(() => {
                 include: "**/*.svg?react",
             }),
             react(),
+            // The core-js polyfills that supportedBrowsers need, in the modern chunks only: no
+            // legacy (nomodule) bundle. See "Browser support" in AGENTS.md.
+            legacy({
+                renderLegacyChunks: false,
+                modernTargets: supportedBrowsers,
+                modernPolyfills: true,
+            }),
         ],
     };
 });
@@ -112,7 +129,7 @@ async function bundleBookNavigationInterceptor(entryPoint: string) {
         bundle: true,
         format: "iife",
         platform: "browser",
-        target: "es2020",
+        target: esbuildTargets,
         write: false,
     });
 

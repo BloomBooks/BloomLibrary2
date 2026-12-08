@@ -84,6 +84,13 @@ const theme = createTheme({
                 padding: 0,
             },
         },
+        MuiButton: {
+            startIcon: {
+                // Size an <img> icon from its width. Without this, older Chrome (e.g. 64) draws an
+                // svg <img> at its intrinsic height instead of scaling it (BL-17113).
+                "& > img": { alignSelf: "center" },
+            },
+        },
         // make tooltip background solid white
         MuiTooltip: {
             tooltip: {
