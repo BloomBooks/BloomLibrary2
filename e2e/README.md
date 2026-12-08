@@ -35,7 +35,10 @@ server, signed in as the test account (as any user may write a book of their own
 every book that the test made when the test ends, whether it passed or not. Before a test makes
 books, the fixture also deletes any that a stopped run left behind (books that the test account
 made more than half an hour earlier). Every made book's title starts with "E2E test book", unless
-the test gives it another, and its record's `updateSource` is "BloomLibrary2 e2e test".
+the test gives it another, and its record's `updateSource` is "BloomLibrary2 e2e test". Dev's
+harvester leaves a made book alone: the book stays out of circulation until its record is filled
+in, and then claims a harvester version that no harvester has reached, so the state that the test
+set is the one that the site sees.
 
 The site and its servers then treat the book as any other, so the site's own code runs. A made book
 gets its files in one of two ways:

@@ -39,10 +39,18 @@ function player(page: Page): FrameLocator {
  * Turn to the next page with bloom-player's arrow, and wait until the page with `text` is the one
  * that shows. (The player keeps the pages on either side in the document, off screen, so the test
  * looks for text in the viewport, not text that is merely there.)
+ *
+ * Just after the player opens a book at a page other than the first (as Back from another book
+ * does), it can ignore a click on the arrow while it settles, so the click is made again when the
+ * page has not turned within a few seconds. A click that did turn the page makes the text show, so
+ * no click is repeated after the page turned.
  */
 async function turnToNextPage(page: Page, text: string): Promise<void> {
-    await player(page).locator(".swiper-button-next").first().click();
-    await expect(player(page).getByText(text).first()).toBeInViewport();
+    const target = player(page).getByText(text).first();
+    await expect(async () => {
+        await player(page).locator(".swiper-button-next").first().click();
+        await expect(target).toBeInViewport({ timeout: 4000 });
+    }).toPass({ timeout: 20_000 });
 }
 
 /** Click `link` in the player, and return the address of the tab that it opens. */
@@ -95,15 +103,13 @@ test("READ follows each kind of link in a harvested book, and Back returns from 
 
     const onScreen = (text: string) => player(page).getByText(text).first();
 
-    const openLinksBookInRead = async () => {
+    await test.step("READ opens the book", async () => {
         await page.goto(`/book/${linksBook.id}`);
         await page.getByRole("button", { name: /^READ/ }).first().click();
         await expect(onScreen(kLinksBookPages.textLink)).toBeInViewport({
             timeout: 60_000,
         });
-    };
-
-    await test.step("READ opens the book", openLinksBookInRead);
+    });
 
     await test.step("a hyperlink in text opens its web page", async () => {
         expect(await addressOfTabOpenedBy(page, "text hyperlink")).toBe(
@@ -146,8 +152,6 @@ test("READ follows each kind of link in a harvested book, and Back returns from 
     );
 
     await test.step("a Book Grid page's button opens its book", async () => {
-        await openLinksBookInRead();
-        await turnToNextPage(page, kLinksBookPages.buttons);
         await turnToNextPage(page, kLinksBookPages.grid);
         await onScreen(kLinksBookPages.grid).click();
         await expect(onScreen(kLinkedBookText)).toBeInViewport({

@@ -32,6 +32,9 @@ export const kMadeBookTitlePrefix = "E2E test book";
  * was stopped; the next run deletes it. Long enough that no test still running uses it. */
 const kLeftBehindAfterMs = 30 * 60 * 1000;
 
+/** The harvester's major version that a made book claims to be harvested by (see makeDevBook). */
+const kHarvesterVersionNoneReaches = 999;
+
 export interface ParseSession {
     userId: string;
     sessionToken: string;
@@ -184,7 +187,11 @@ export async function makeDevBook(
                 className: "_User",
                 objectId: session.userId,
             },
+            // This is the one updateSource that creates a book without emailing the team about a
+            // new book, but it makes the parse server mark the book "New", for the harvester.
+            // Out of circulation, the book is hidden from dev's harvester until it is filled in.
             updateSource: "BloomDesktop via API",
+            inCirculation: false,
         },
         session.sessionToken
     );
@@ -199,6 +206,13 @@ export async function makeDevBook(
             baseUrl,
             harvestState: state.harvestState ?? "Done",
             harvestLog: state.harvestLog ?? [],
+            inCirculation: true,
+            // The harvester also takes a book in circulation that a harvester older than itself
+            // harvested, or that no harvester did, whatever its harvestState. A version that no
+            // harvester will reach keeps dev's harvester from replacing the state that the test
+            // set.
+            harvesterMajorVersion: kHarvesterVersionNoneReaches,
+            harvesterMinorVersion: 0,
             ...(state.show ? { show: state.show } : {}),
             // Leave out the tag that the parse server gave the empty record, which says that the
             // book waits for a moderator to look at it.
