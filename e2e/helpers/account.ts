@@ -10,9 +10,30 @@ import type { Page } from "@playwright/test";
 // source, in the environment variable below: a User environment variable on a developer's
 // machine, from the team's password manager, and the BloomBooks organization secret in CI.
 
-const kTestAccountEmail = "e2e-tester@example.org";
+export const kTestAccountEmail = "e2e-tester@example.org";
 
 const kPasswordEnvVar = "BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD";
+
+/**
+ * The test account's password. Without it, the running test is skipped on a developer's machine
+ * (and this returns undefined), and fails on CI, where a missing password is a missing
+ * organization secret.
+ */
+export function getTestAccountPasswordOrSkip(): string | undefined {
+    const password = process.env[kPasswordEnvVar];
+    if (password) return password;
+    if (process.env.CI)
+        throw new Error(
+            `${kPasswordEnvVar} is not set, so this run cannot sign in to dev.bloomlibrary.org ` +
+                `as ${kTestAccountEmail}. On CI this is a missing BloomBooks organization secret.`
+        );
+    test.skip(
+        true,
+        `${kPasswordEnvVar} is not set. Set it from the team's password manager to run the ` +
+            `tests that sign in to dev.bloomlibrary.org as ${kTestAccountEmail}.`
+    );
+    return undefined;
+}
 
 /**
  * Sign the page in as the test account, the way a person does: the user menu's Sign In item, then
@@ -20,24 +41,11 @@ const kPasswordEnvVar = "BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD";
  * the test account's email, which the site does only after both Firebase and the parse server
  * accepted the login. The page may be on any of the site's pages; it stays there.
  *
- * Without the password, the test is skipped on a developer's machine, and fails on CI, where a
- * missing password is a missing organization secret.
+ * Without the password, the test is skipped on a developer's machine, and fails on CI.
  */
 export async function signInAsTestAccount(page: Page): Promise<void> {
-    const password = process.env[kPasswordEnvVar];
-    if (!password) {
-        if (process.env.CI)
-            throw new Error(
-                `${kPasswordEnvVar} is not set, so this run cannot sign in to dev.bloomlibrary.org ` +
-                    `as ${kTestAccountEmail}. On CI this is a missing BloomBooks organization secret.`
-            );
-        test.skip(
-            true,
-            `${kPasswordEnvVar} is not set. Set it from the team's password manager to run the ` +
-                `tests that sign in to dev.bloomlibrary.org as ${kTestAccountEmail}.`
-        );
-        return;
-    }
+    const password = getTestAccountPasswordOrSkip();
+    if (!password) return;
 
     await page.locator("[aria-controls='login-menu']").click();
     await page.locator("#login-menu").getByRole("menuitem").click();

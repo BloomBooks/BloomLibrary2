@@ -26,6 +26,33 @@ in `helpers/book.ts` or `giveNextGridPageTags` in `helpers/grid.ts`. Each change
 answer in the browser and writes nothing to the server. What the server itself works out, such as
 which books a filter finds, has to come from dev's own books.
 
+### Books that a test makes on dev
+
+A test that needs a book in a particular state (owned by the signed-in user, harvested, or with a
+harvest that failed in a particular way) makes it, rather than uploading one from Bloom and waiting
+for dev's harvester. The `devBooks` fixture in `fixtures.ts` writes the book's record on dev's parse
+server, signed in as the test account (as any user may write a book of their own), and deletes
+every book that the test made when the test ends, whether it passed or not. Before a test makes
+books, the fixture also deletes any that a stopped run left behind (books that the test account
+made more than half an hour earlier). Every made book's title starts with "E2E test book", unless
+the test gives it another, and its record's `updateSource` is "BloomLibrary2 e2e test".
+
+The site and its servers then treat the book as any other, so the site's own code runs. A made book
+gets its files in one of two ways:
+
+- **Borrowed from a harvested book.** `devBooks.findHarvestedBookWithPdf()` finds a book on dev that
+  the harvester processed, that has the PDF that Bloom uploads, and that someone other than the test
+  account uploaded. `devBooks.make({ filesFrom: thatBook, ... })` points the made book at its files,
+  so that its thumbnail, PDF and READ view are real. `missingFontNotice.e2e.ts` does this.
+- **Served by the test.** A book whose `baseUrl` is `testBookBaseUrl(bookInstanceId)` names a
+  folder on S3 that holds nothing, and `serveTestBook` in `helpers/harvestedFiles.ts` answers the
+  browser's requests for its harvested files from a book in `testBooks/`. Use this when no book on
+  dev has what the test needs, such as the links in `testBooks/links`. `readViewLinks.e2e.ts` does
+  this.
+
+Making a book needs the test account's password, like signing in does: without it, the test is
+skipped on a developer's machine and fails on CI.
+
 ## Running them
 
 ```sh
@@ -81,9 +108,11 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 | File | What it has |
 | --- | --- |
 | `devSite.ts` | The suite's address (`dev.localhost:5175`), and each data source's parse server. |
-| `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books. |
+| `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books, and the `devBooks` fixture: `make(state)`, which writes a book on dev in that state and deletes it after the test, and `findHarvestedBookWithPdf()`. |
 | `helpers/account.ts` | `signInAsTestAccount(page)`, which signs in through the user menu and FirebaseUI's email form, and skips the test when the password is not set. |
 | `helpers/book.ts` | `findFirstSearchResult(page, text)`, a book's id; `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
+| `helpers/devBooks.ts` | What `devBooks` uses: signing in to dev's parse server as the test account, and writing, finding and deleting books there. |
+| `helpers/harvestedFiles.ts` | `testBookBaseUrl(bookInstanceId)`, a `baseUrl` that names an empty folder; `serveTestBook(context, book)`, which answers the browser's requests for that book's harvested files from a book in `testBooks/`; `kTestBookShow`, the `show` field of such a book. |
 | `helpers/grid.ts` | `withGridQuery(page, action)`, which returns the page of books that the grid's next query brought; `giveNextGridPageTags(page, tags)`, which gives the first books of that page those tags; `getColumnValues(page, heading)`, each row's book id and its cell in that column; `chooseColumnFilter(page, heading, choice)`; `getMatchingBooksCount(page)`; `expectColumnShown(page, heading)`. |
 
 ## The tests
@@ -92,3 +121,6 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 | --- | --- |
 | `titleLineBreaks.e2e.ts` | 217, Enter & Shift-Enter in Title → Spaces on blorg |
 | `gridLevel.e2e.ts` | 732, Level Column and Filter on the Grid |
+| `myBooksPermission.e2e.ts` | 107, My Books Permission Notice |
+| `missingFontNotice.e2e.ts` | 140, Unknown Font Harvest Fails |
+| `readViewLinks.e2e.ts` | 832, Navigation Buttons and Hyperlinks: its Bloom Library sections (Harvester, Reharvest an Older Book) |
