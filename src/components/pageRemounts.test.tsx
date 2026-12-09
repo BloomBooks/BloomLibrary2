@@ -81,10 +81,9 @@ afterEach(() => {
     container.remove();
 });
 
-// The pages read the location (e.g. to set the browser tab's title), so they need a router.
 async function render(element: React.ReactElement) {
     await act(async () => {
-        ReactDOM.render(<MemoryRouter>{element}</MemoryRouter>, container);
+        ReactDOM.render(element, container);
         await new Promise((r) => setTimeout(r, 0));
     });
 }
@@ -103,7 +102,6 @@ describe("Routes makes a new page only for a new book or report", () => {
             history = useHistory();
             return null;
         };
-        // This MemoryRouter, inside render's, is the one Routes follows.
         const app = (
             <MemoryRouter initialEntries={[url("a")]}>
                 <KeepHistory />
@@ -121,15 +119,20 @@ describe("Routes makes a new page only for a new book or report", () => {
     });
 });
 
+// The grid pages read the location to set the browser tab's title, so they need a router.
+const inRouter = (page: React.ReactElement) => (
+    <MemoryRouter>{page}</MemoryRouter>
+);
+
 // The grid resets its own page for a new search (see useGridPage), so it stays mounted.
 describe.each([
     {
         name: "GridPage",
-        make: (filters: string) => <GridPage filters={filters} />,
+        make: (filters: string) => inRouter(<GridPage filters={filters} />),
     },
     {
         name: "BulkEditPage",
-        make: (filters: string) => <BulkEditPage filters={filters} />,
+        make: (filters: string) => inRouter(<BulkEditPage filters={filters} />),
     },
 ])("$name", ({ make }) => {
     it("keeps one grid across re-renders and a new search", async () => {
@@ -142,7 +145,7 @@ describe.each([
 
 describe("BulkEditPage", () => {
     it("makes a new grid after a bulk change, so the grid queries the books again", async () => {
-        await render(<BulkEditPage filters="" />);
+        await render(inRouter(<BulkEditPage filters="" />));
         expect(mounts["GridControl"]).toBe(1);
         await act(async () => {
             container.querySelector<HTMLButtonElement>("#refresh")!.click();
