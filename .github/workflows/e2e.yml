@@ -1,0 +1,59 @@
+name: End-to-end tests
+
+# Runs the Playwright suite in e2e/ against dev.bloomlibrary.org's data. See e2e/README.md.
+
+on:
+    pull_request:
+    workflow_dispatch:
+
+# A new push to a branch makes its earlier run moot. Runs of different branches go on side by
+# side: the only books that a run writes to dev.bloomlibrary.org are the ones that its tests make,
+# each with its own title, and a run deletes no book that another run made in the last half hour
+# (see "Books that a test makes on dev" in e2e/README.md). Do not share one group across
+# branches to make them wait their turn: GitHub keeps one waiting run per group and cancels it
+# when another arrives, so a branch's run would be dropped.
+concurrency:
+    group: e2e-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    e2e:
+        # A pull request from a fork gets no secrets, so the tests that sign in could only fail.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        # Playwright 1.56 installs Chromium only on the Ubuntu versions it knows; ubuntu-latest
+        # (26.04) is not one of them.
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+            - name: Install Vite+ (manages Node.js and pnpm)
+              uses: voidzero-dev/setup-vp@2dec1e33f4ab2c6d5bce1b0c4607961bb1a3f7a1 # v1.12.0
+              with:
+                  version: 1.7.0
+                  node-version-file: .node-version
+                  cache: true
+
+            - name: Install dependencies
+              run: vp install --frozen-lockfile
+
+            - name: Install Playwright's Chromium
+              run: vp run test:e2e:install-browser
+
+            - name: Run the end-to-end tests
+              run: vp run test:e2e
+              env:
+                  CI: true
+                  BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD: ${{ secrets.BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD }}
+
+            - name: Keep the report, traces and screenshots
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              with:
+                  name: e2e-report
+                  path: |
+                      playwright-report/
+                      test-results/
+                  retention-days: 14
