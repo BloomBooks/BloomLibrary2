@@ -1,4 +1,5 @@
 import React from "react";
+import { codeSplit } from "../../codeSplit";
 
 export interface ICollectionStatsPageProps {
     collectionName: string;
@@ -6,30 +7,13 @@ export interface ICollectionStatsPageProps {
     screen?: string;
 }
 
-const CollectionStatsPage = React.lazy(
+// CollectionStatsPage reads the report to show from the URL only when it mounts, so a new URL
+// (Back, Forward, a link) needs a new one.
+export const CollectionStatsPageCodeSplit = codeSplit<ICollectionStatsPageProps>(
     () =>
         import(
             /* webpackChunkName: "collectionStatsPage" */ "./CollectionStatsPage"
-        )
+        ),
+    <div>Loading stats...</div>,
+    (props) => [props.collectionName, ...props.filters, props.screen].join("/")
 );
-
-// This is wrapped so that we can keep all the javascript involved in the CollectionStatsPage
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
-export const CollectionStatsPageCodeSplit: React.FunctionComponent<ICollectionStatsPageProps> = (
-    props
-) => {
-    return (
-        <React.Suspense fallback={<div>Loading stats...</div>}>
-            {/* CollectionStatsPage reads the report to show from the URL only when it mounts, so
-            a new URL (Back, Forward, a link) needs a new one. */}
-            <CollectionStatsPage
-                key={[
-                    props.collectionName,
-                    ...props.filters,
-                    props.screen,
-                ].join("/")}
-                {...props}
-            />
-        </React.Suspense>
-    );
-};

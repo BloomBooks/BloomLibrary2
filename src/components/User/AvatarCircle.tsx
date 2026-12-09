@@ -4,6 +4,7 @@ import React from "react";
 import { useIntl } from "react-intl";
 
 import { useTheme } from "@material-ui/core";
+import { codeSplit } from "../../codeSplit";
 
 // so we don't have to import firebase just for typechecking. The loggedInUser is originally a firebase.User
 export type LoggedInFirebaseUser = {
@@ -13,7 +14,7 @@ export type LoggedInFirebaseUser = {
     photoURL?: string;
 };
 
-const Avatar = React.lazy(
+const Avatar = codeSplit(
     () => import(/* webpackChunkName: "avatar" */ "react-avatar")
 );
 
@@ -48,14 +49,12 @@ export const AvatarCircle: React.FunctionComponent<{
                 />
             )}
             {!props.loggedInUser?.photoURL && (
-                <React.Suspense fallback={<div></div>}>
-                    <Avatar
-                        email={props.loggedInUser?.email ?? ""}
-                        name={props.loggedInUser?.displayName ?? ""}
-                        size={props.buttonHeight}
-                        color={avatarColor}
-                    />
-                </React.Suspense>
+                <Avatar
+                    email={props.loggedInUser?.email ?? ""}
+                    name={props.loggedInUser?.displayName ?? ""}
+                    size={props.buttonHeight}
+                    color={avatarColor}
+                />
             )}
         </div>
     );

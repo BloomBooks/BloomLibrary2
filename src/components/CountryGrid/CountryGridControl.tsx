@@ -1,4 +1,5 @@
 import React from "react";
+import { codeSplit } from "../../codeSplit";
 import { ICountryGridRowData } from "./CountryGridColumns";
 export interface ICountryGridControlProps {
     setExportColumnInfo?: (
@@ -8,21 +9,10 @@ export interface ICountryGridControlProps {
     setExportData?: (data: ICountryGridRowData[]) => void;
 }
 
-const CountryGridControlInternal = React.lazy(
+export const CountryGridControl = codeSplit<ICountryGridControlProps>(
     () =>
         import(
             /* webpackChunkName: "countryGridControlInternal" */ "./CountryGridControlInternal"
-        )
+        ),
+    <div>Loading Country Grid...</div>
 );
-
-// This is wrapped so that we can keep all the javascript involved in the grid
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
-export const CountryGridControl: React.FunctionComponent<ICountryGridControlProps> = (
-    props
-) => {
-    return (
-        <React.Suspense fallback={<div>Loading Country Grid...</div>}>
-            <CountryGridControlInternal {...props} />
-        </React.Suspense>
-    );
-};

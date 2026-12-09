@@ -14,15 +14,15 @@ import { useGetUserIsModerator } from "../../connection/LoggedInUser";
 import ExpandMoreIcon from "@material-ui/icons/ExpandMore";
 import { commonUI } from "../../theme";
 import { ControlsBox } from "./ControlsBox";
+import { codeSplit } from "../../codeSplit";
 
-// Each React.lazy makes a chunk that is downloaded only when needed. Made inside the component,
-// StaffPanel would remount whenever hiding a book re-rendered this, resetting its "modified" flag
-// and disabling Save (BL-16519).
-const StaffPanel = React.lazy(
-    () => import(/* webpackChunkName: "staffPanel" */ "../Admin/StaffPanel")
+const StaffPanel = codeSplit(
+    () => import(/* webpackChunkName: "staffPanel" */ "../Admin/StaffPanel"),
+    <div>Loading chunk for showing staff panel...</div>
 );
-const ReactJsonView = React.lazy(
-    () => import(/* webpackChunkName: "react-json-view" */ "react-json-view")
+const ReactJsonView = codeSplit(
+    () => import(/* webpackChunkName: "react-json-view" */ "react-json-view"),
+    <div>Loading chunk for showing json...</div>
 );
 
 export const StaffControlsBox: React.FunctionComponent<{
@@ -86,13 +86,7 @@ export const StaffControlsBox: React.FunctionComponent<{
                     Staff Controls
                 </AccordionSummary>
                 <AccordionDetails>
-                    <React.Suspense
-                        fallback={
-                            <div>Loading chunk for showing staff panel...</div>
-                        }
-                    >
-                        <StaffPanel book={props.book!}></StaffPanel>
-                    </React.Suspense>
+                    <StaffPanel book={props.book!}></StaffPanel>
                 </AccordionDetails>
             </Accordion>
             <Accordion>
@@ -121,16 +115,7 @@ export const StaffControlsBox: React.FunctionComponent<{
                             width: calc(95vw - 4em);
                         `}
                     >
-                        <React.Suspense
-                            fallback={
-                                <div>Loading chunk for showing json...</div>
-                            }
-                        >
-                            <ReactJsonView
-                                src={bookForDisplay}
-                                theme="monokai"
-                            />
-                        </React.Suspense>
+                        <ReactJsonView src={bookForDisplay} theme="monokai" />
                     </div>
                 </AccordionDetails>
             </Accordion>

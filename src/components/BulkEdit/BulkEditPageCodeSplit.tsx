@@ -1,21 +1,11 @@
 import React from "react";
+import { codeSplit } from "../../codeSplit";
 
 export interface IBulkEditPageProps {
     filters: string;
 }
 
-const BulkEditPage = React.lazy(
-    () => import(/* webpackChunkName: "bulkEditPage" */ "./BulkEditPage")
+export const BulkEditPageCodeSplit = codeSplit<IBulkEditPageProps>(
+    () => import(/* webpackChunkName: "bulkEditPage" */ "./BulkEditPage"),
+    <div>Loading Bulk Edit...</div>
 );
-
-// This is wrapped so that we can keep all the javascript involved in the BulkEditPage
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
-export const BulkEditPageCodeSplit: React.FunctionComponent<IBulkEditPageProps> = (
-    props
-) => {
-    return (
-        <React.Suspense fallback={<div>Loading Bulk Edit...</div>}>
-            <BulkEditPage {...props} />
-        </React.Suspense>
-    );
-};

@@ -7,7 +7,7 @@ import type { Event as SentryEvent } from "@sentry/browser";
 // reloading the page, which gets the current build:
 // https://vite.dev/guide/build#load-error-handling
 // A dynamic import can also fail on a bad connection. A reload is the right answer to that too,
-// because each React.lazy component is made once, at module scope, and keeps a failed import
+// because each codeSplit() component is made once, at module scope, and keeps a failed import
 // until the page reloads.
 //
 // The import still fails as usual, as in Vite's example, so if the user cancels the reload (a

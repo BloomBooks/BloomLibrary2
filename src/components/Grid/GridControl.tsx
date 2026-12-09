@@ -1,4 +1,5 @@
 import React from "react";
+import { codeSplit } from "../../codeSplit";
 import { IFilter } from "../../IFilter";
 import { Filter as GridFilter } from "@devexpress/dx-react-grid";
 export interface IGridControlProps {
@@ -16,21 +17,10 @@ export interface IGridControlProps {
     ) => void;
 }
 
-const GridControlInternal = React.lazy(
+export const GridControl = codeSplit<IGridControlProps>(
     () =>
         import(
             /* webpackChunkName: "gridControlInternal" */ "./GridControlInternal"
-        )
+        ),
+    <div>Loading Grid...</div>
 );
-
-// This is wrapped so that we can keep all the javascript involved in the grid
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
-export const GridControl: React.FunctionComponent<IGridControlProps> = (
-    props
-) => {
-    return (
-        <React.Suspense fallback={<div>Loading Grid...</div>}>
-            <GridControlInternal {...props} />
-        </React.Suspense>
-    );
-};

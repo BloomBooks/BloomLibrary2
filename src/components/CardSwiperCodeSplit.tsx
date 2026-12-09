@@ -1,4 +1,5 @@
 import React, { ReactElement } from "react";
+import { codeSplit } from "../codeSplit";
 import { ICardSpec } from "./CardGroup";
 
 export interface ICardSwiperProps {
@@ -18,18 +19,7 @@ export interface ICardSwiperProps {
     cardSpec: ICardSpec;
 }
 
-const CardSwiperLazy = React.lazy(
-    () => import(/* webpackChunkName: "cardSwiper" */ "./CardSwiper")
+export const CardSwiperCodeSplit = codeSplit<ICardSwiperProps>(
+    () => import(/* webpackChunkName: "cardSwiper" */ "./CardSwiper"),
+    <div>Loading Cards...</div>
 );
-
-// This is wrapped so that we can keep all the javascript involved in the CardSwiper
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
-export const CardSwiperCodeSplit: React.FunctionComponent<ICardSwiperProps> = (
-    props
-) => {
-    return (
-        <React.Suspense fallback={<div>Loading Cards...</div>}>
-            <CardSwiperLazy {...props} />
-        </React.Suspense>
-    );
-};

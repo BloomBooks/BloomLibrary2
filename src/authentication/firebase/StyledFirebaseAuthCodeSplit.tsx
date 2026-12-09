@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 // See https://firebase.google.com/docs/web/modular-upgrade
 import firebase from "firebase/compat/app";
 import { getFirebaseAuth } from "./firebase";
+import { codeSplit } from "../../codeSplit";
 
 // StyledFirebaseAuth wrapped twice so that we can keep all the javascript involved in Firebase
 // in a separate js file, downloaded to the user's browser only if he/she needs it.
@@ -27,11 +28,12 @@ export const StyledFirebaseAuthCodeSplit: React.FunctionComponent<{
     );
 };
 
-const StyledFirebaseAuth = React.lazy(
+const StyledFirebaseAuth = codeSplit(
     () =>
         import(
             /* webpackChunkName: "firebase" */ "react-firebaseui/StyledFirebaseAuth"
-        )
+        ),
+    <div>Loading login screen...</div>
 );
 
 // This inner wrapper splits the code of StyledFirebaseAuth itself into a separate chunk.
@@ -86,11 +88,9 @@ const StyledFirebaseAuthCodeSplitInner: React.FunctionComponent<{
         },
     };
     return (
-        <React.Suspense fallback={<div>Loading login screen...</div>}>
-            <StyledFirebaseAuth
-                uiConfig={uiConfig as any}
-                firebaseAuth={firebase.auth()}
-            />
-        </React.Suspense>
+        <StyledFirebaseAuth
+            uiConfig={uiConfig as any}
+            firebaseAuth={firebase.auth()}
+        />
     );
 };

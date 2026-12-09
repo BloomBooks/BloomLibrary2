@@ -1,4 +1,5 @@
 import React from "react";
+import { codeSplit } from "../../../codeSplit";
 
 export interface IFeatureProps {
     name: string;
@@ -11,18 +12,6 @@ export interface IFeatureProps {
     enterprise: boolean;
 }
 
-const Feature = React.lazy(
+export const FeatureCodeSplit = codeSplit<IFeatureProps>(
     () => import(/* webpackChunkName: "feature" */ "./Feature")
 );
-
-// This is wrapped so that we can keep all the javascript involved in the Feature
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
-export const FeatureCodeSplit: React.FunctionComponent<IFeatureProps> = (
-    props
-) => {
-    return (
-        <React.Suspense fallback={<div />}>
-            <Feature {...props} />
-        </React.Suspense>
-    );
-};

@@ -38,9 +38,15 @@ export default [
                 "error",
                 {
                     selector:
-                        ":function CallExpression[callee.object.name='React'][callee.property.name='lazy'], :function CallExpression[callee.name='lazy']",
+                        "CallExpression[callee.object.name='React'][callee.property.name='lazy'], CallExpression[callee.name='lazy']",
                     message:
-                        "Call React.lazy at module scope: one made inside a function is a new component type each time, so React remounts its child on every render.",
+                        "Use codeSplit() from src/codeSplit.tsx to load a component from a separate js file.",
+                },
+                {
+                    selector:
+                        ":function CallExpression[callee.name='codeSplit']",
+                    message:
+                        "Call codeSplit at module scope: one made inside a function is a new component type each time, so React remounts its child on every render.",
                 },
             ],
             ...pluginReactHooks.configs.recommended.rules,
@@ -55,5 +61,10 @@ export default [
                 version: "detect",
             },
         },
+    },
+    {
+        // The one place that calls React.lazy, for every other file to use.
+        files: ["src/codeSplit.tsx"],
+        rules: { "no-restricted-syntax": "off" },
     },
 ];
