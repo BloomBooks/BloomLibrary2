@@ -11,6 +11,10 @@ import { isAppHosted } from "./components/appHosted/AppHostedUtils";
 import { axios as useHooksAxios } from "@use-hooks/axios";
 import axios from "axios";
 import { reportServerErrorsToSentry } from "./connection/ReportServerErrors";
+import {
+    dropEventsWhileReloading,
+    reloadWhenAChunkFailsToLoad,
+} from "./connection/StaleBuildReload";
 
 // Google Translate can often break react sites. See https://issues.chromium.org/issues/41407169.
 // We seem to be hitting this mostly (exclusively?) because of our use of react-truncate-markup.
@@ -60,6 +64,7 @@ try {
             environment: window.location.hostname,
             release: __SENTRY_RELEASE__ || undefined,
             attachStacktrace: true,
+            beforeSend: dropEventsWhileReloading,
             // Browsers report these when a resize callback changes layout within one frame. The
             // browser reports them after every callback has run, and nothing is thrown into our
             // code. The skipped notifications arrive on the next paint and the layout settles:
@@ -81,6 +86,8 @@ try {
 // axios package directly.
 reportServerErrorsToSentry(useHooksAxios);
 reportServerErrorsToSentry(axios);
+
+reloadWhenAChunkFailsToLoad();
 
 // supports authentication, including automatic login if a cookie supports it.
 // We don't ever allow things to behave as logged-in in embedded Bloom Library instances.
