@@ -20,7 +20,7 @@
         "storybook": "storybook dev",
         "crowdin-dangerous-upload": "crowdin upload --config src/translations/crowdin.yml",
         "crowdin-download": "crowdin download sources --config src/translations/crowdin.yml && crowdin download --config src/translations/crowdin.yml",
-        "lint": "eslint \"src/**/!(*.d).ts{,x}\"",
+        "lint": "eslint --max-warnings 0 \"src/**/!(*.d).ts{,x}\"",
         "prepare": "husky install",
         "postinstall": "husky install && shx rm -rf .git/hooks && shx ln -s ../.husky .git/hooks"
     },
