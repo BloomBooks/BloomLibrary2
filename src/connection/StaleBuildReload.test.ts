@@ -1,29 +1,27 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
     dropEventsWhileReloading,
     IReloadDependencies,
     reloadForFailedImport,
+    reloadWhenAChunkFailsToLoad,
     resetStaleBuildReloadForTests,
 } from "./StaleBuildReload";
 
-// A sessionStorage, a reload that is only counted, and a clock the test sets.
+// A sessionStorage, and a reload that is only counted.
 interface IFakeBrowser {
     reloads: number;
-    time: number;
     deps: IReloadDependencies;
 }
 function fakeBrowser(): IFakeBrowser {
     const stored = new Map<string, string>();
     const browser: IFakeBrowser = {
         reloads: 0,
-        time: 1_000_000,
         deps: {
             getStorage: () => ({
                 getItem: (k: string) => stored.get(k) ?? null,
                 setItem: (k: string, v: string) => void stored.set(k, v),
             }),
             reload: () => browser.reloads++,
-            now: () => browser.time,
         },
     };
     return browser;
@@ -33,13 +31,18 @@ function preloadError() {
     return new Event("vite:preloadError", { cancelable: true });
 }
 
-describe("reloadForFailedImport", () => {
-    afterEach(() => resetStaleBuildReloadForTests());
+// Fake timers also fake Date.now(), which the reload guard reads.
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+    resetStaleBuildReloadForTests();
+    vi.useRealTimers();
+});
 
+describe("reloadForFailedImport", () => {
     it("reloads the page and keeps Vite from throwing the import's error", () => {
         const browser = fakeBrowser();
         const event = preloadError();
-        expect(reloadForFailedImport(event, browser.deps)).toBe(true);
+        reloadForFailedImport(event, browser.deps);
         expect(browser.reloads).toBe(1);
         expect(event.defaultPrevented).toBe(true);
         expect(dropEventsWhileReloading({})).toBeNull();
@@ -49,9 +52,9 @@ describe("reloadForFailedImport", () => {
         const browser = fakeBrowser();
         reloadForFailedImport(preloadError(), browser.deps);
         resetStaleBuildReloadForTests(); // the reloaded page starts afresh
-        browser.time += 30_000;
+        vi.advanceTimersByTime(30_000);
         const event = preloadError();
-        expect(reloadForFailedImport(event, browser.deps)).toBe(false);
+        reloadForFailedImport(event, browser.deps);
         expect(browser.reloads).toBe(1);
         expect(event.defaultPrevented).toBe(false);
         const sentryEvent = {};
@@ -61,8 +64,8 @@ describe("reloadForFailedImport", () => {
     it("reloads again for a failure long after the last reload", () => {
         const browser = fakeBrowser();
         reloadForFailedImport(preloadError(), browser.deps);
-        browser.time += 61_000;
-        expect(reloadForFailedImport(preloadError(), browser.deps)).toBe(true);
+        vi.advanceTimersByTime(61_000);
+        reloadForFailedImport(preloadError(), browser.deps);
         expect(browser.reloads).toBe(2);
     });
 
@@ -75,8 +78,29 @@ describe("reloadForFailedImport", () => {
             );
         };
         const event = preloadError();
-        expect(reloadForFailedImport(event, browser.deps)).toBe(false);
+        reloadForFailedImport(event, browser.deps);
         expect(browser.reloads).toBe(0);
         expect(event.defaultPrevented).toBe(false);
+    });
+});
+
+describe("dropEventsWhileReloading", () => {
+    it("reports errors again when the page is still here after the reload was cancelled", () => {
+        reloadForFailedImport(preloadError(), fakeBrowser().deps);
+        const sentryEvent = {};
+        expect(dropEventsWhileReloading(sentryEvent)).toBeNull();
+        vi.advanceTimersByTime(10_000);
+        expect(dropEventsWhileReloading(sentryEvent)).toBe(sentryEvent);
+    });
+});
+
+describe("reloadWhenAChunkFailsToLoad", () => {
+    it("reloads when Vite reports a failed import on the window", () => {
+        const browser = fakeBrowser();
+        reloadWhenAChunkFailsToLoad(browser.deps);
+        const event = preloadError();
+        window.dispatchEvent(event);
+        expect(browser.reloads).toBe(1);
+        expect(event.defaultPrevented).toBe(true);
     });
 });

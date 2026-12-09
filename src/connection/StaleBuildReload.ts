@@ -14,6 +14,7 @@
 
 const storageKey = "bloomlibrary.staleBuildReloadAt";
 const minimumSecondsBetweenReloads = 60;
+const secondsToWaitForReload = 10;
 
 let reloading = false;
 
@@ -21,45 +22,47 @@ export interface IReloadDependencies {
     // A function, because merely reading window.sessionStorage throws where storage is blocked.
     getStorage: () => Pick<Storage, "getItem" | "setItem">;
     reload: () => void;
-    now: () => number;
 }
 
-// Returns true if it started a reload.
 export function reloadForFailedImport(
     event: Event,
     deps: IReloadDependencies
-): boolean {
+): void {
     try {
         const storage = deps.getStorage();
         const last = Number(storage.getItem(storageKey) ?? 0);
-        const now = deps.now();
-        if (now - last < minimumSecondsBetweenReloads * 1000) return false;
+        const now = Date.now();
+        if (now - last < minimumSecondsBetweenReloads * 1000) return;
         storage.setItem(storageKey, String(now));
     } catch {
-        return false;
+        return;
     }
-    // Stops Vite from throwing the import's error. The import then resolves to undefined, which
-    // makes React.lazy throw instead, so dropEventsWhileReloading() keeps that out of Sentry.
+    // Stops Vite from throwing the import's error, so the error page doesn't flash up before the
+    // reload. The import then resolves to undefined, so React.lazy's read of its default export
+    // throws inside a promise, which dropEventsWhileReloading() keeps out of Sentry.
     event.preventDefault();
     reloading = true;
+    // A beforeunload handler (the staff panel's, with unsaved edits) can let the user cancel the
+    // reload. A page still here after this long was not reloaded, so its errors are reported again.
+    setTimeout(() => (reloading = false), secondsToWaitForReload * 1000);
     deps.reload();
-    return true;
 }
 
-// Sentry's beforeSend: drops every event once a reload has started, since errors after that come
+// Sentry's beforeSend: drops every event while a reload is under way, since errors then come
 // from the page we are leaving; returns the event otherwise.
 export function dropEventsWhileReloading<T>(event: T): T | null {
     return reloading ? null : event;
 }
 
-export function reloadWhenAChunkFailsToLoad() {
-    window.addEventListener("vite:preloadError", (event) => {
-        reloadForFailedImport(event, {
-            getStorage: () => window.sessionStorage,
-            reload: () => window.location.reload(),
-            now: () => Date.now(),
-        });
-    });
+const browser: IReloadDependencies = {
+    getStorage: () => window.sessionStorage,
+    reload: () => window.location.reload(),
+};
+
+export function reloadWhenAChunkFailsToLoad(deps = browser) {
+    window.addEventListener("vite:preloadError", (event) =>
+        reloadForFailedImport(event, deps)
+    );
 }
 
 // For tests.
