@@ -78,7 +78,7 @@ async function render(element: React.ReactElement) {
     });
 }
 
-describe("lazy wrappers make a new child only for a new book or report", () => {
+describe("code-split pages are keyed by their book or report", () => {
     it.each([
         {
             name: "BookDetail",

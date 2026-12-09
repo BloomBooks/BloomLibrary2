@@ -63,8 +63,10 @@ export function reloadForFailedImport(
 export function dropChunkErrorWhileReloading<T extends SentryEvent>(
     event: T
 ): T | null {
+    if (!failedWhileReloading.size) return event;
+    const failed = [...failedWhileReloading];
     const isFailedImport = (value?: string) =>
-        [...failedWhileReloading].some((m) => value?.includes(m));
+        failed.some((m) => value?.includes(m));
     return event.exception?.values?.some((v) => isFailedImport(v.value))
         ? null
         : event;

@@ -1,4 +1,3 @@
-import React from "react";
 import { codeSplit } from "../../codeSplit";
 import { ICountryGridRowData } from "./CountryGridColumns";
 export interface ICountryGridControlProps {

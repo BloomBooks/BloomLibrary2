@@ -1,4 +1,3 @@
-import React from "react";
 import { codeSplit } from "../codeSplit";
 
 export interface IReadBookPageProps {

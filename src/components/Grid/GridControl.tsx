@@ -1,4 +1,3 @@
-import React from "react";
 import { codeSplit } from "../../codeSplit";
 import { IFilter } from "../../IFilter";
 import { Filter as GridFilter } from "@devexpress/dx-react-grid";

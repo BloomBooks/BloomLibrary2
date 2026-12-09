@@ -5,8 +5,7 @@ import firebase from "firebase/compat/app";
 import { getFirebaseAuth } from "./firebase";
 import { codeSplit } from "../../codeSplit";
 
-// StyledFirebaseAuth wrapped twice so that we can keep all the javascript involved in Firebase
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
+// Shows the sign-in widget, whose javascript is in a separate js file (see codeSplit below).
 // Because StyledFirebaseAuth needs to be initialized with objects only available
 // after the getFirebaseAuth() promise is fulfilled, we must hide the inner wrapper until then.
 export const StyledFirebaseAuthCodeSplit: React.FunctionComponent<{
@@ -36,7 +35,7 @@ const StyledFirebaseAuth = codeSplit(
     <div>Loading login screen...</div>
 );
 
-// This inner wrapper splits the code of StyledFirebaseAuth itself into a separate chunk.
+// This inner wrapper gives StyledFirebaseAuth its configuration, once Firebase is ready.
 const StyledFirebaseAuthCodeSplitInner: React.FunctionComponent<{
     loginComplete: () => void;
 }> = (props) => {
