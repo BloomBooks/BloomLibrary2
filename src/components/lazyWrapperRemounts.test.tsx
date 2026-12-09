@@ -121,7 +121,7 @@ describe("Routes makes a new page only for a new book or report", () => {
     });
 });
 
-// The grid keeps its page number while it stays mounted, so a new search needs a new grid.
+// The grid resets its own page for a new search (see useGridPage), so it stays mounted.
 describe.each([
     {
         name: "GridPage",
@@ -132,12 +132,11 @@ describe.each([
         make: (filters: string) => <BulkEditPage filters={filters} />,
     },
 ])("$name", ({ make }) => {
-    it("makes a new grid for a new search, and keeps it otherwise", async () => {
+    it("keeps one grid across re-renders and a new search", async () => {
         await render(make(":search:frog"));
         await render(make(":search:frog"));
-        expect(mounts["GridControl"]).toBe(1);
         await render(make(":search:dog"));
-        expect(mounts["GridControl"]).toBe(2);
+        expect(mounts["GridControl"]).toBe(1);
     });
 });
 

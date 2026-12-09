@@ -152,9 +152,8 @@ const BulkEditPage: React.FunctionComponent<IBulkEditPageProps> = observer(
                     operations[selectedOperation].control}
 
                 <GridControl
-                    // A new grid after each bulk change, so that it queries the changed books again,
-                    // and for a new search, so that it starts again on its first page.
-                    key={`${refreshIndex}/${contextFilter.search}`}
+                    // A new grid after each bulk change, so that it queries the changed books again.
+                    key={refreshIndex}
                     showFilterSpec={true}
                     // The new grid starts from the filters the last one had; see FilterHolder.
                     initialGridFilters={staticCurrentFilter.gridColumnFilters}
