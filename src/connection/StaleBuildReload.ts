@@ -1,3 +1,5 @@
+import type { Event as SentryEvent } from "@sentry/browser";
+
 // A tab that loaded the site before a deploy still runs the old build. When it next needs one of
 // that build's code-split chunks (Footer, UserMenu, BookDetail...), the chunk is gone from the
 // server, the import fails, and React shows nothing or "Oops! Something went wrong." Vite raises
@@ -8,6 +10,9 @@
 // because each React.lazy component is made once, at module scope, and keeps a failed import
 // until the page reloads.
 //
+// The import still fails as usual, as in Vite's example, so if the user cancels the reload (a
+// beforeunload prompt, such as the staff panel's with unsaved edits), the page shows its error page.
+//
 // If the reload itself does not help, the next failure must not reload again, or the page would
 // reload forever. So we reload at most once per minimumSecondsBetweenReloads, remembered in
 // sessionStorage, which survives the reload. Where sessionStorage cannot be used, we never reload.
@@ -16,7 +21,9 @@ const storageKey = "bloomlibrary.staleBuildReloadAt";
 const minimumSecondsBetweenReloads = 60;
 const secondsToWaitForReload = 10;
 
-let reloading = false;
+// While a reload is under way, the messages of the import errors that the page we are leaving
+// raises. A stale build usually fails several chunks at once (Footer, UserMenu, BookDetail...).
+const failedWhileReloading = new Set<string>();
 
 export interface IReloadDependencies {
     // A function, because merely reading window.sessionStorage throws where storage is blocked.
@@ -25,9 +32,13 @@ export interface IReloadDependencies {
 }
 
 export function reloadForFailedImport(
-    event: Event,
+    event: VitePreloadErrorEvent,
     deps: IReloadDependencies
 ): void {
+    if (failedWhileReloading.size) {
+        failedWhileReloading.add(event.payload.message);
+        return;
+    }
     try {
         const storage = deps.getStorage();
         const last = Number(storage.getItem(storageKey) ?? 0);
@@ -37,21 +48,26 @@ export function reloadForFailedImport(
     } catch {
         return;
     }
-    // Stops Vite from throwing the import's error, so the error page doesn't flash up before the
-    // reload. The import then resolves to undefined, so React.lazy's read of its default export
-    // throws inside a promise, which dropEventsWhileReloading() keeps out of Sentry.
-    event.preventDefault();
-    reloading = true;
-    // A beforeunload handler (the staff panel's, with unsaved edits) can let the user cancel the
-    // reload. A page still here after this long was not reloaded, so its errors are reported again.
-    setTimeout(() => (reloading = false), secondsToWaitForReload * 1000);
+    failedWhileReloading.add(event.payload.message);
+    // A page still here after this long was not reloaded (the user cancelled it), so its import
+    // errors are reported again.
+    setTimeout(
+        () => failedWhileReloading.clear(),
+        secondsToWaitForReload * 1000
+    );
     deps.reload();
 }
 
-// Sentry's beforeSend: drops every event while a reload is under way, since errors then come
-// from the page we are leaving; returns the event otherwise.
-export function dropEventsWhileReloading<T>(event: T): T | null {
-    return reloading ? null : event;
+// Sentry's beforeSend: while a reload is under way, drops the errors of the imports that failed,
+// which the page we are leaving reports; returns every other event.
+export function dropChunkErrorWhileReloading<T extends SentryEvent>(
+    event: T
+): T | null {
+    const isFailedImport = (value?: string) =>
+        [...failedWhileReloading].some((m) => value?.includes(m));
+    return event.exception?.values?.some((v) => isFailedImport(v.value))
+        ? null
+        : event;
 }
 
 const browser: IReloadDependencies = {
@@ -67,5 +83,5 @@ export function reloadWhenAChunkFailsToLoad(deps = browser) {
 
 // For tests.
 export function resetStaleBuildReloadForTests() {
-    reloading = false;
+    failedWhileReloading.clear();
 }

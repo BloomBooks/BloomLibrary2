@@ -12,7 +12,7 @@ import { axios as useHooksAxios } from "@use-hooks/axios";
 import axios from "axios";
 import { reportServerErrorsToSentry } from "./connection/ReportServerErrors";
 import {
-    dropEventsWhileReloading,
+    dropChunkErrorWhileReloading,
     reloadWhenAChunkFailsToLoad,
 } from "./connection/StaleBuildReload";
 
@@ -64,7 +64,7 @@ try {
             environment: window.location.hostname,
             release: __SENTRY_RELEASE__ || undefined,
             attachStacktrace: true,
-            beforeSend: dropEventsWhileReloading,
+            beforeSend: dropChunkErrorWhileReloading,
             // Browsers report these when a resize callback changes layout within one frame. The
             // browser reports them after every callback has run, and nothing is thrown into our
             // code. The skipped notifications arrive on the next paint and the layout settles:
