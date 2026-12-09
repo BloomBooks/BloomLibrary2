@@ -162,8 +162,13 @@ const GridControlInternal: React.FunctionComponent<IGridControlProps> = observer
             languages,
             user
         );
+        // Any edit to a column filter starts again on the first page, even one that comes out as the
+        // same query (e.g. two spellings of one language), as the filter controls always did.
         const [gridPage, setGridPage] = useGridPage(
-            JSON.stringify(filterMadeFromPageSearchPlusColumnFilters)
+            JSON.stringify([
+                gridFilters,
+                filterMadeFromPageSearchPlusColumnFilters,
+            ])
         );
 
         if (props.setCurrentFilter) {
