@@ -28,6 +28,9 @@ jobs:
               # don't upgrade it here too. Other branches use the locked version.
               run: vp install --frozen-lockfile
 
+            - name: Lint
+              run: vp run lint
+
             - name: Upload translations to Crowdin
               if: github.ref == 'refs/heads/release'
               # Push any new code-based strings to Crowdin
