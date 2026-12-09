@@ -124,7 +124,8 @@ const inRouter = (page: React.ReactElement) => (
     <MemoryRouter>{page}</MemoryRouter>
 );
 
-// The grid resets its own page for a new search (see useGridPage), so it stays mounted.
+// A new search needs a new grid: the grid keeps its page, column filters and open editors while
+// it stays mounted.
 describe.each([
     {
         name: "GridPage",
@@ -135,11 +136,12 @@ describe.each([
         make: (filters: string) => inRouter(<BulkEditPage filters={filters} />),
     },
 ])("$name", ({ make }) => {
-    it("keeps one grid across re-renders and a new search", async () => {
+    it("makes a new grid for a new search, and keeps it otherwise", async () => {
         await render(make(":search:frog"));
         await render(make(":search:frog"));
-        await render(make(":search:dog"));
         expect(mounts["GridControl"]).toBe(1);
+        await render(make(":search:dog"));
+        expect(mounts["GridControl"]).toBe(2);
     });
 });
 

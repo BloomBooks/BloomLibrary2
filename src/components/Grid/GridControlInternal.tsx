@@ -53,7 +53,6 @@ import {
 } from "./GridColumns";
 
 import { useGridConfigInUrl } from "./useGridConfigInUrl";
-import { useGridPage } from "./useGridPage";
 import { ResetGridViewButton } from "./ResetGridViewButton";
 import { Book } from "../../model/Book";
 import StaffPanel from "../Admin/StaffPanel";
@@ -107,6 +106,7 @@ const GridControlInternal: React.FunctionComponent<IGridControlProps> = observer
         );
         const user = useGetLoggedInUser();
         const kBooksPerGridPage = 20;
+        const [gridPage, setGridPage] = useState(0);
         const [bookGridColumnDefinitions] = useState(
             getBookGridColumnsDefinitions()
         );
@@ -161,9 +161,6 @@ const GridControlInternal: React.FunctionComponent<IGridControlProps> = observer
             props.contextFilter || {},
             languages,
             user
-        );
-        const [gridPage, setGridPage] = useGridPage(
-            JSON.stringify(filterMadeFromPageSearchPlusColumnFilters)
         );
 
         if (props.setCurrentFilter) {
@@ -259,7 +256,10 @@ const GridControlInternal: React.FunctionComponent<IGridControlProps> = observer
                             size="small"
                             variant="outlined"
                             startIcon={<FilterListOffIcon fontSize="small" />}
-                            onClick={() => setGridFilters([])}
+                            onClick={() => {
+                                setGridPage(0);
+                                setGridFilters([]);
+                            }}
                             css={css`
                                 margin-left: 20px;
                                 text-transform: none;
@@ -306,6 +306,7 @@ const GridControlInternal: React.FunctionComponent<IGridControlProps> = observer
                             //     );
                             // }
 
+                            setGridPage(0);
                             setGridFilters(x);
                         }}
                     />
