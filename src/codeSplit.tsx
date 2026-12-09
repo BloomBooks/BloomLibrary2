@@ -7,18 +7,14 @@ import React from "react";
 // Call it at module scope, which the lint rule in eslint.config.mjs enforces. React.lazy makes a
 // new component type each time it is called, so a wrapper made during render would make React
 // remount its child on every render.
-//
-// `keyOf` gives the child a key, for a component that sets itself up for one subject when it
-// mounts (a book, a report): a new key makes a new one.
 export function codeSplit<P extends object>(
     load: () => Promise<{ default: React.ComponentType<P> }>,
-    fallback: React.ReactNode = <div />,
-    keyOf?: (props: P) => React.Key
+    fallback: React.ReactNode = <div />
 ): React.FunctionComponent<P> {
     const Lazy = React.lazy(load) as React.ComponentType<any>;
     return (props) => (
         <React.Suspense fallback={fallback}>
-            <Lazy key={keyOf?.(props)} {...props} />
+            <Lazy {...props} />
         </React.Suspense>
     );
 }

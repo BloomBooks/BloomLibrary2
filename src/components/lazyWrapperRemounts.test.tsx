@@ -36,7 +36,6 @@ vi.mock("./BulkEdit/AssignPublisherPanel", () => ({
         <button id="refresh" onClick={props.refresh}></button>
     ),
 }));
-vi.mock("./Routes", () => ({ useSetBrowserTabTitle: () => {} }));
 // For GridPage.
 vi.mock("./Breadcrumbs", () => ({ Breadcrumbs: () => null }));
 vi.mock("./Grid/GridExport", () => ({
@@ -54,9 +53,20 @@ vi.mock("../connection/LoggedInUser", () => ({
     useGetLoggedInUser: () => ({ email: "moderator@example.com" }),
 }));
 
-import { BookDetailCodeSplit } from "./BookDetail/BookDetailCodeSplit";
-import { ReadBookPageCodeSplit } from "./ReadBookPageCodeSplit";
-import { CollectionStatsPageCodeSplit } from "./statistics/CollectionStatsPageCodeSplit";
+// For Routes: render each route's page with no theme or embedding around it.
+vi.mock("./pages/ThemeForLocation", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./pages/ThemeForLocation")>()),
+    ThemeForLocation: (props: { children: React.ReactNode }) => (
+        <>{props.children}</>
+    ),
+}));
+vi.mock("./Embedding/EmbeddingHost", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./Embedding/EmbeddingHost")>()),
+    useSetEmbeddedUrl: () => {},
+}));
+
+import { MemoryRouter, useHistory } from "react-router-dom";
+import { Routes } from "./Routes";
 import BulkEditPage from "./BulkEdit/BulkEditPage";
 import { GridPage } from "./Grid/GridPage";
 
@@ -71,38 +81,42 @@ afterEach(() => {
     container.remove();
 });
 
+// The pages read the location (e.g. to set the browser tab's title), so they need a router.
 async function render(element: React.ReactElement) {
     await act(async () => {
-        ReactDOM.render(element, container);
+        ReactDOM.render(<MemoryRouter>{element}</MemoryRouter>, container);
         await new Promise((r) => setTimeout(r, 0));
     });
 }
 
-describe("code-split pages are keyed by their book or report", () => {
+describe("Routes makes a new page only for a new book or report", () => {
     it.each([
-        {
-            name: "BookDetail",
-            make: (id: string) => <BookDetailCodeSplit id={id} />,
-        },
-        {
-            name: "ReadBookPage",
-            make: (id: string) => <ReadBookPageCodeSplit id={id} />,
-        },
+        { name: "BookDetail", url: (id: string) => `/book/${id}` },
+        { name: "ReadBookPage", url: (id: string) => `/player/${id}` },
         {
             name: "CollectionStatsPage",
-            make: (screen: string) => (
-                <CollectionStatsPageCodeSplit
-                    collectionName="topic:Health"
-                    filters={[]}
-                    screen={screen}
-                />
-            ),
+            url: (screen: string) => `/topic:Health/stats/${screen}`,
         },
-    ])("$name", async ({ name, make }) => {
-        await render(make("a"));
-        await render(make("a"));
+    ])("$name", async ({ name, url }) => {
+        let history: ReturnType<typeof useHistory> | undefined;
+        const KeepHistory = () => {
+            history = useHistory();
+            return null;
+        };
+        // This MemoryRouter, inside render's, is the one Routes follows.
+        const app = (
+            <MemoryRouter initialEntries={[url("a")]}>
+                <KeepHistory />
+                <Routes />
+            </MemoryRouter>
+        );
+        await render(app);
+        await render(app);
         expect(mounts[name]).toBe(1);
-        await render(make("b"));
+        await act(async () => {
+            history!.push(url("b"));
+            await new Promise((r) => setTimeout(r, 0));
+        });
         expect(mounts[name]).toBe(2);
     });
 });

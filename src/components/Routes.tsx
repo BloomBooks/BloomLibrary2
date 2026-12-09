@@ -134,14 +134,26 @@ export const Routes: React.FunctionComponent<{}> = (props) => {
                     <Route
                         path="/:breadcrumbs*/book/:id"
                         render={({ match }) => {
-                            return <BookDetailCodeSplit id={match.params.id} />;
+                            // A new book (e.g. a Related Books link) needs a new BookDetail: its
+                            // book query and state are set up when it mounts.
+                            return (
+                                <BookDetailCodeSplit
+                                    key={match.params.id}
+                                    id={match.params.id}
+                                />
+                            );
                         }}
                     />
                     <Route
                         path="/player/:id"
                         render={({ match }) => {
+                            // A new book needs a new ReadBookPage: its state is set up for one
+                            // book when it mounts.
                             return (
-                                <ReadBookPageCodeSplit id={match.params.id} />
+                                <ReadBookPageCodeSplit
+                                    key={match.params.id}
+                                    id={match.params.id}
+                                />
                             );
                         }}
                     />
@@ -249,8 +261,11 @@ export const Routes: React.FunctionComponent<{}> = (props) => {
                             const { collectionName, filters } = splitPathname(
                                 match.params.segments
                             );
+                            // CollectionStatsPage reads the report to show from the URL only when
+                            // it mounts, so a new URL (Back, Forward, a link) needs a new one.
                             return (
                                 <CollectionStatsPageCodeSplit
+                                    key={match.url}
                                     collectionName={collectionName}
                                     filters={filters}
                                     screen={match.params.screen}
