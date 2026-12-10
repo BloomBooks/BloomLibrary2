@@ -17,6 +17,7 @@ import {
     signInToDevParse,
     signOutOfDevParse,
 } from "./helpers/devBooks";
+import type { TestAccount } from "./helpers/account";
 
 // Every test imports `test` and `expect` from here, not from @playwright/test, so that the guard
 // below runs for every test.
@@ -47,41 +48,61 @@ function readsOrWritesProductionBooks(request: Request): boolean {
 
 /** What the `devBooks` fixture gives a test. */
 export interface DevBooks {
-    /** Write a book on dev, owned by the test account, in this state; see helpers/devBooks.ts. */
-    make(state: BookState): Promise<MadeBook>;
+    /** Write a book on dev in this state, owned by `owner` (the ordinary test account, `tester`, by
+     * default); see helpers/devBooks.ts. */
+    make(state: BookState, owner?: TestAccount): Promise<MadeBook>;
     /** A book that dev's harvester processed, with a PDF, that someone other than the test account
      * uploaded: a made book can borrow its files, and a test can use it as a book that the test
      * account does not own. */
     findHarvestedBookWithPdf(): Promise<HarvestedDevBook>;
 }
 
+type DevParseSession = Awaited<ReturnType<typeof signInToDevParse>>;
+
 export const test = base.extend<{ devOnlyGuard: void; devBooks: DevBooks }>({
-    // Signs in to dev's parse server as the test account, for the books that the test makes, and
-    // deletes them when the test ends, whether it passed or not. It first deletes any books that a
-    // stopped run left behind. A test that has no password skips here, as signing in does.
+    // Signs in to dev's parse server as the test account, and as any other account that owns a
+    // book that the test makes, and deletes those books when the test ends, whether it passed or
+    // not. Before an account's first book, it deletes any of that account's books that a stopped
+    // run left behind. A test that has no password skips here, as signing in does.
     // (Its second parameter is Playwright's `use`, named otherwise so that the React hook rule
     // leaves it alone.)
     devBooks: async ({}, giveToTest) => {
-        const session = await signInToDevParse();
-        const made: MadeBook[] = [];
+        const sessions = new Map<TestAccount, DevParseSession>();
+        const made: { book: MadeBook; session: DevParseSession }[] = [];
+        const sessionOf = async (
+            account: TestAccount
+        ): Promise<DevParseSession> => {
+            let session = sessions.get(account);
+            if (!session) {
+                session = await signInToDevParse(account);
+                sessions.set(account, session);
+                await deleteBooksLeftBehind(session);
+            }
+            return session;
+        };
         try {
-            await deleteBooksLeftBehind(session);
+            const testerSession = await sessionOf("tester");
             await giveToTest({
-                make: async (state) => {
+                make: async (state, owner = "tester") => {
+                    const session = await sessionOf(owner);
                     const book = await makeDevBook(session, state);
-                    made.push(book);
+                    made.push({ book, session });
                     return book;
                 },
                 findHarvestedBookWithPdf: () =>
-                    findHarvestedDevBookWithPdf(session),
+                    findHarvestedDevBookWithPdf(testerSession),
             });
         } finally {
             try {
                 // Every book gets its delete, even when another's fails.
                 const deletes = await Promise.allSettled(
-                    made.map((book) => deleteDevBook(session, book.id))
+                    made.map(({ book, session }) =>
+                        deleteDevBook(session, book.id)
+                    )
                 );
-                const left = await countMadeBooks(made.map((book) => book.id));
+                const left = await countMadeBooks(
+                    made.map(({ book }) => book.id)
+                );
                 if (left > 0)
                     throw new Error(
                         `${left} of the books that this test made are still on dev after ` +
@@ -94,7 +115,11 @@ export const test = base.extend<{ devOnlyGuard: void; devBooks: DevBooks }>({
                                 .join(" ")}`
                     );
             } finally {
-                await signOutOfDevParse(session);
+                await Promise.allSettled(
+                    [...sessions.values()].map((session) =>
+                        signOutOfDevParse(session)
+                    )
+                );
             }
         }
     },

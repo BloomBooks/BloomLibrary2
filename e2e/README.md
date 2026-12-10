@@ -31,10 +31,11 @@ which books a filter finds, has to come from dev's own books.
 A test that needs a book in a particular state (owned by the signed-in user, harvested, or with a
 harvest that failed in a particular way) makes it, rather than uploading one from Bloom and waiting
 for dev's harvester. The `devBooks` fixture in `fixtures.ts` writes the book's record on dev's parse
-server, signed in as the test account (as any user may write a book of their own), and deletes
+server, signed in as the test account, or as another of the accounts below when the test names one
+as the book's owner (as any user may write a book of their own), and deletes
 every book that the test made when the test ends, whether it passed or not. Before a test makes
-books, the fixture also deletes any that a stopped run left behind (books that the test account
-made more than half an hour earlier). Every made book's title starts with "E2E test book", unless
+books as an account, the fixture also deletes any of that account's books that a stopped run left
+behind (books that it made more than half an hour earlier). Every made book's title starts with "E2E test book", unless
 the test gives it another, and its record's `updateSource` is "BloomLibrary2 e2e test". Dev's
 harvester leaves a made book alone: the book stays out of circulation until its record is filled
 in, and then claims a harvester version that no harvester has reached, so the state that the test
@@ -44,17 +45,28 @@ The site and its servers then treat the book as any other, so the site's own cod
 gets its files in one of two ways:
 
 - **Borrowed from a harvested book.** `devBooks.findHarvestedBookWithPdf()` finds a book on dev that
-  the harvester processed, that has the PDF that Bloom uploads, and that someone other than the test
-  account uploaded. `devBooks.make({ filesFrom: thatBook, ... })` points the made book at its files,
+  the harvester processed, that has the PDF that Bloom uploads, and that none of the test
+  accounts (this suite's or BloomDesktop's) uploaded. `devBooks.make({ filesFrom: thatBook, ... })` points the made book at its files,
   so that its thumbnail, PDF and READ view are real. `missingFontNotice.e2e.ts` does this.
+- A made book can carry tags (`devBooks.make({ tags: [...] })`), such as
+  `bookshelf:e2e-test-bookshelf`, which puts it on the collection editor's bookshelf.
 - **Served by the test.** A book whose `baseUrl` is `testBookBaseUrl(bookInstanceId)` names a
   folder on S3 that holds nothing, and `serveTestBook` in `helpers/harvestedFiles.ts` answers the
   browser's requests for its harvested files from a book in `testBooks/`. Use this when no book on
   dev has what the test needs, such as the links in `testBooks/links`. `readViewLinks.e2e.ts` does
   this.
 
-Making a book needs the test account's password, like signing in does: without it, the test is
-skipped on a developer's machine and fails on CI.
+Making a book needs its owner's password, like signing in does: without it, the test is skipped
+on a developer's machine and fails on CI.
+
+### What the Bloom API answers the suite's site
+
+The Bloom API (api.bloomlibrary.org) lets only the site's own origins read its answers, so it
+refuses the suite's `dev.localhost` site. A question that the site asks the API with the user's
+token, such as which rights the user has on a book, therefore fails in the suite, and the site acts
+as if the user had none. A test that needs the API's answer about a book's permissions calls
+`letSiteAskBloomApiAboutPermissions(context)` in `helpers/bloomApi.ts`, which sends that question
+to the API from the test's own process and hands the API's real answer to the page.
 
 ## Running them
 
@@ -72,14 +84,21 @@ trace and screenshot in `test-results/`; open the trace with
 want to keep its evidence (`pnpm test:e2e --output <folder>`), since every run empties the one it
 writes to.
 
-### The test account's password
+### The test accounts' passwords
 
-Tests that sign in do so as `e2e-tester@example.org`, an ordinary account with no role on dev, the
-same one that BloomDesktop's end-to-end tests use. Its password is in the environment variable
-`BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD`: set it in your User environment from the team's password
-manager. Without it, those tests are skipped on your machine. On CI it is the BloomBooks
-organization secret of the same name, and a run without it fails those tests, so that a missing
-secret is seen.
+Tests that sign in do so as one of these accounts on dev, the same ones that BloomDesktop's
+end-to-end tests use (`helpers/account.ts`):
+
+| Account | Role on dev | Its password's environment variable |
+| --- | --- | --- |
+| `e2e-tester@example.org` (`tester`) | none: an ordinary user. Most tests use it. | `BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD` |
+| `e2e-moderator@example.org` (`moderator`) | moderator, which Bloom Library also calls staff | `BLOOM_E2E_MODERATOR_BLORG_PASSWORD` |
+| `e2e-collection-editor@example.org` (`collectionEditor`) | editor of the Contentful collection of the bookshelf `e2e-test-bookshelf` | `BLOOM_E2E_COLLECTION_EDITOR_BLORG_PASSWORD` |
+
+Set each password in your User environment from the team's password manager. Without one, the tests
+that sign in as that account are skipped on your machine. On CI each is the BloomBooks organization
+secret of the same name, which `.github/workflows/e2e.yml` passes to the tests, and a run without it
+fails those tests, so that a missing secret is seen.
 
 ## CI
 
@@ -111,8 +130,9 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 | File | What it has |
 | --- | --- |
 | `devSite.ts` | The suite's address (`dev.localhost:5175`), and each data source's parse server. |
-| `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books, and the `devBooks` fixture: `make(state)`, which writes a book on dev in that state and deletes it after the test, and `findHarvestedBookWithPdf()`. |
-| `helpers/account.ts` | `signInAsTestAccount(page)`, which signs in through the user menu and FirebaseUI's email form, and skips the test when the password is not set. |
+| `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books, and the `devBooks` fixture: `make(state, owner?)`, which writes a book on dev in that state, owned by `tester` or the account named, and deletes it after the test, and `findHarvestedBookWithPdf()`. |
+| `helpers/account.ts` | `signInAs(page, account)`, which signs in as one of the test accounts through the user menu and FirebaseUI's email form, and skips the test when its password is not set; `signInAsTestAccount(page)` for `tester`; `kCollectionEditorBookshelf`. |
+| `helpers/bloomApi.ts` | `letSiteAskBloomApiAboutPermissions(context)`, which lets the page get the Bloom API's answer about a book's permissions. |
 | `helpers/book.ts` | `findFirstSearchResult(page, text)`, a book's id; `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
 | `helpers/devBooks.ts` | What `devBooks` uses: signing in to dev's parse server as the test account, and writing, finding and deleting books there. |
 | `helpers/harvestedFiles.ts` | `testBookBaseUrl(bookInstanceId)`, a `baseUrl` that names an empty folder; `serveTestBook(context, book)`, which answers the browser's requests for that book's harvested files from a book in `testBooks/`; `kTestBookShow`, the `show` field of such a book. |
@@ -122,6 +142,7 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 
 | File | Manual test case |
 | --- | --- |
+| `downloadForEditingPermissions.e2e.ts` | 108, Download for Editing Permissions |
 | `titleLineBreaks.e2e.ts` | 217, Enter & Shift-Enter in Title → Spaces on blorg |
 | `gridLevel.e2e.ts` | 732, Level Column and Filter on the Grid |
 | `myBooksPermission.e2e.ts` | 107, My Books Permission Notice |

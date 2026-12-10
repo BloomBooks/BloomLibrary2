@@ -47,6 +47,8 @@ jobs:
               env:
                   CI: true
                   BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD: ${{ secrets.BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD }}
+                  BLOOM_E2E_MODERATOR_BLORG_PASSWORD: ${{ secrets.BLOOM_E2E_MODERATOR_BLORG_PASSWORD }}
+                  BLOOM_E2E_COLLECTION_EDITOR_BLORG_PASSWORD: ${{ secrets.BLOOM_E2E_COLLECTION_EDITOR_BLORG_PASSWORD }}
 
             - name: Keep the report, traces and screenshots
               if: ${{ !cancelled() }}
