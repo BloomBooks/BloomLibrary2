@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { DataSource } from "../../src/connection/DataSource";
 import { createParseConnection } from "../../src/connection/ParseConnectionConfig";
 import { kDevSiteBaseUrl } from "../devSite";
-import { kTestAccountEmail, getTestAccountPassword } from "./account";
+import {
+    getTestAccountPassword,
+    TestAccount,
+    testAccountEmail,
+} from "./account";
 
 // Making books on dev.bloomlibrary.org in a state that a test chooses, and deleting them after.
 //
@@ -85,6 +89,9 @@ export interface BookState {
      * (src/model/ArtifactVisibilitySettings.ts); by default, those of `filesFrom`. */
     show?: Record<string, unknown>;
     bookInstanceId?: string;
+    /** The book's tags, such as `bookshelf:<url key>`, which puts it on that bookshelf; none by
+     * default. */
+    tags?: string[];
 }
 
 function headers(sessionToken?: string): Record<string, string> {
@@ -125,13 +132,16 @@ class ParseError extends Error {
 const kFirebaseApiKey = "AIzaSyACJ7fi7_Rg_bFgTIacZef6OQckr6QKoTY";
 
 /**
- * Sign in to dev's parse server as the test account, the way the site does after FirebaseUI's
+ * Sign in to dev's parse server as a test account (`tester` by default), the way the site does after FirebaseUI's
  * form: get a Firebase token for the account's email and password, then hand it to the parse
  * server (connectParseServer in src/connection/ParseServerConnection.ts). Without the password it
  * skips the test (or fails it on CI), as signing in through the page does.
  */
-export async function signInToDevParse(): Promise<ParseSession> {
-    const password = getTestAccountPassword();
+export async function signInToDevParse(
+    account: TestAccount = "tester"
+): Promise<ParseSession> {
+    const password = getTestAccountPassword(account);
+    const email = testAccountEmail(account);
     const firebase = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${kFirebaseApiKey}`,
         {
@@ -142,7 +152,7 @@ export async function signInToDevParse(): Promise<ParseSession> {
                 Referer: `${kDevSiteBaseUrl}/`,
             },
             body: JSON.stringify({
-                email: kTestAccountEmail,
+                email: email,
                 password,
                 returnSecureToken: true,
             }),
@@ -151,24 +161,22 @@ export async function signInToDevParse(): Promise<ParseSession> {
     const firebaseReply = await firebase.json();
     if (!firebase.ok)
         throw new Error(
-            `Firebase would not sign in ${kTestAccountEmail}: ${JSON.stringify(
+            `Firebase would not sign in ${email}: ${JSON.stringify(
                 firebaseReply.error
             )}`
         );
     const token: string = firebaseReply.idToken;
     await parseRequest("POST", "functions/bloomLink", {
         token,
-        id: kTestAccountEmail,
+        id: email,
     });
     const user = await parseRequest("POST", "users", {
-        authData: { bloom: { token, id: kTestAccountEmail } },
-        username: kTestAccountEmail,
-        email: kTestAccountEmail,
+        authData: { bloom: { token, id: email } },
+        username: email,
+        email: email,
     });
     if (!user.sessionToken || !user.objectId)
-        throw new Error(
-            `dev's parse server gave no session for ${kTestAccountEmail}`
-        );
+        throw new Error(`dev's parse server gave no session for ${email}`);
     return { userId: user.objectId, sessionToken: user.sessionToken };
 }
 
@@ -247,7 +255,7 @@ async function fillInMadeBook(
             ...(state.show ? { show: state.show } : {}),
             // Leave out the empty record's tags: kHalfMadeTag, and the one that the parse server
             // gave it, which says that the book waits for a moderator to look at it.
-            tags: [],
+            tags: state.tags ?? [],
             updateSource: kMadeBookUpdateSource,
         },
         session.sessionToken
@@ -330,11 +338,14 @@ const kFieldsThatDescribeFiles = [
     "bloomPUBVersion",
 ];
 
+/** The usernames of the test accounts of this suite and of BloomDesktop's (e2e-…@example.org). */
+const kTestAccountUsername = /^e2e-[^@]*@example\.org$/i;
+
 /**
  * Find a book on dev that the harvester processed, that has the PDF that Bloom uploads, and that
- * someone other than the test account uploaded, so that a made book can borrow its files and a
- * test can use it as a book that the test account does not own. Which book it is does not matter,
- * and changes as dev's books change.
+ * someone other than the suite's test accounts uploaded, so that a made book can borrow its files
+ * and a test can use it as a book that none of those accounts owns. Which book it is does not
+ * matter, and changes as dev's books change.
  */
 export async function findHarvestedDevBookWithPdf(
     session: ParseSession
@@ -347,12 +358,15 @@ export async function findHarvestedDevBookWithPdf(
     };
     const found = await parseRequest(
         "GET",
-        `classes/books?limit=20&order=-updatedAt&keys=${[
+        `classes/books?limit=20&order=-updatedAt&include=uploader&keys=${[
             "baseUrl",
+            "uploader.username",
             ...kFieldsThatDescribeFiles,
         ].join(",")}&where=${encodeURIComponent(JSON.stringify(where))}`
     );
     for (const book of found.results ?? []) {
+        // BloomDesktop's end-to-end suite uploads books to dev as the other test accounts too.
+        if (kTestAccountUsername.test(book.uploader?.username ?? "")) continue;
         const baseUrl: string = book.baseUrl;
         // Any uploader writes their own baseUrl, so the test fetches only from dev's own bucket.
         if (!baseUrl.startsWith(kDevUploadBucketUrl)) continue;
