@@ -356,34 +356,49 @@ export async function findHarvestedDevBookWithPdf(
         baseUrl: { $exists: true },
         uploader: { $ne: testAccountPointer(session) },
     };
-    const found = await parseRequest(
-        "GET",
-        `classes/books?limit=20&order=-updatedAt&include=uploader&keys=${[
-            "baseUrl",
-            "uploader.username",
-            ...kFieldsThatDescribeFiles,
-        ].join(",")}&where=${encodeURIComponent(JSON.stringify(where))}`
-    );
-    for (const book of found.results ?? []) {
-        // BloomDesktop's end-to-end suite uploads books to dev as the other test accounts too.
-        if (kTestAccountUsername.test(book.uploader?.username ?? "")) continue;
-        const baseUrl: string = book.baseUrl;
-        // Any uploader writes their own baseUrl, so the test fetches only from dev's own bucket.
-        if (!baseUrl.startsWith(kDevUploadBucketUrl)) continue;
-        // The PDF is in the book's folder, named after the folder (getRawBookNameFromUrl in
-        // src/components/BookDetail/ArtifactHelper.ts).
-        const folder = baseUrl.replace(/%2f$/i, "").split(/%2f/i).pop();
-        if (!folder) continue;
-        const pdfUrl = `${baseUrl}${folder}.pdf`;
-        const head = await fetch(pdfUrl, { method: "HEAD", redirect: "error" });
-        if (!head.ok) continue;
-        const fields: Record<string, unknown> = {};
-        for (const key of kFieldsThatDescribeFiles)
-            if (book[key] !== undefined) fields[key] = book[key];
-        return { id: book.objectId, baseUrl, fields };
+    // BloomDesktop's end-to-end suite uploads books to dev as the other test accounts too, and a
+    // run of it can make the most recent books all theirs, so this looks a few pages deep.
+    const kPageSize = 20;
+    const kPages = 5;
+    for (let page = 0; page < kPages; page++) {
+        const found = await parseRequest(
+            "GET",
+            `classes/books?limit=${kPageSize}&skip=${
+                page * kPageSize
+            }&order=-updatedAt&include=uploader&keys=${[
+                "baseUrl",
+                "uploader.username",
+                ...kFieldsThatDescribeFiles,
+            ].join(",")}&where=${encodeURIComponent(JSON.stringify(where))}`
+        );
+        const books = found.results ?? [];
+        for (const book of books) {
+            if (kTestAccountUsername.test(book.uploader?.username ?? ""))
+                continue;
+            const baseUrl: string = book.baseUrl;
+            // Any uploader writes their own baseUrl, so the test fetches only from dev's own bucket.
+            if (!baseUrl.startsWith(kDevUploadBucketUrl)) continue;
+            // The PDF is in the book's folder, named after the folder (getRawBookNameFromUrl in
+            // src/components/BookDetail/ArtifactHelper.ts).
+            const folder = baseUrl.replace(/%2f$/i, "").split(/%2f/i).pop();
+            if (!folder) continue;
+            const pdfUrl = `${baseUrl}${folder}.pdf`;
+            const head = await fetch(pdfUrl, {
+                method: "HEAD",
+                redirect: "error",
+            });
+            if (!head.ok) continue;
+            const fields: Record<string, unknown> = {};
+            for (const key of kFieldsThatDescribeFiles)
+                if (book[key] !== undefined) fields[key] = book[key];
+            return { id: book.objectId, baseUrl, fields };
+        }
+        if (books.length < kPageSize) break;
     }
     throw new Error(
-        "dev.bloomlibrary.org has no recently harvested book with an uploaded PDF among the 20 " +
-            "most recently changed, so a made book has no files to borrow."
+        `dev.bloomlibrary.org has no recently harvested book with an uploaded PDF, uploaded by ` +
+            `someone other than the test accounts, among the ${
+                kPageSize * kPages
+            } most recently changed, so a made book has no files to borrow.`
     );
 }

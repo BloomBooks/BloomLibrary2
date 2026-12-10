@@ -116,7 +116,12 @@ for (const { account, role, sees } of kWhoSeesTheButton) {
                 answer.ok(),
                 `The Bloom API should answer the question about ${book}'s permissions`
             ).toBe(true);
-            await answer.finished();
+            expect(
+                (await answer.json()).reupload === true,
+                `The Bloom API should ${
+                    shouldSee ? "let" : "not let"
+                } ${role} reupload ${book}`
+            ).toBe(shouldSee);
             // The page has loaded the book once its title shows.
             await expect(page.locator("h1").first()).toBeVisible({
                 timeout: 30_000,
@@ -130,11 +135,25 @@ for (const { account, role, sees } of kWhoSeesTheButton) {
                     button,
                     `${role} should see "${kDownloadForEditing}" on ${book}`
                 ).toBeVisible({ timeout: 30_000 });
-            else
+            else {
+                // Until the site has applied the answer, it shows no button either way. The page
+                // gets the answer when the response ends, and React draws what it leads to by
+                // the second animation frame after that.
+                await page.evaluate(
+                    () =>
+                        new Promise<void>((resolve) =>
+                            requestAnimationFrame(() =>
+                                requestAnimationFrame(() =>
+                                    setTimeout(resolve, 0)
+                                )
+                            )
+                        )
+                );
                 await expect(
                     button,
                     `${role} should not see "${kDownloadForEditing}" on ${book}`
                 ).toHaveCount(0);
+            }
         }
     });
 }
