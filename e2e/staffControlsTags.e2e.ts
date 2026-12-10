@@ -170,11 +170,13 @@ async function openStaffControlsWithTags(
         })
         .locator("textarea:not([readonly]):not([aria-hidden])");
     await expect(titleBox).toHaveValue(book.title, { timeout: 30_000 });
-    for (const tag of [kTagOnTheBook, kTagToAdd])
-        await expect(
-            tagChip(page, tag),
-            `After a reload, the book should ${
-                tags.includes(tag) ? "" : "not "
-            }have the tag ${tag}`
-        ).toHaveCount(tags.includes(tag) ? 1 : 0);
+    // Every chip's label, in the chooser's (sorted) order: a chip is a label followed by a remove
+    // button that holds an icon.
+    const chipLabels = tagsChooser(page).locator(
+        "div:has(> div:first-child:not(:has(*)) + div:last-child > svg) > div:first-child"
+    );
+    await expect(
+        chipLabels,
+        "After a reload, the book should have exactly the saved tags"
+    ).toHaveText([...tags].sort());
 }
