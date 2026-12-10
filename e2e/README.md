@@ -148,3 +148,4 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 | `myBooksPermission.e2e.ts` | 107, My Books Permission Notice |
 | `missingFontNotice.e2e.ts` | 140, Unknown Font Harvest Fails |
 | `readViewLinks.e2e.ts` | 832, Navigation Buttons and Hyperlinks: its Bloom Library sections (Harvester, Reharvest an Older Book) |
+| `googleTranslate.e2e.ts` | 694, BL-15339 - Google Translate on blorg: the site with its text nodes replaced as Google Translate replaces them (Chrome's own translation stays for a person) |
