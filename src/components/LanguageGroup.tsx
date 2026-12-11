@@ -55,6 +55,10 @@ export const LanguageGroup: React.FunctionComponent = () => {
             return (
                 <div {...getMenuProps({})}>
                     <CardSwiperCodeSplit
+                        // A new swiper for each search, so the row starts at its first card. A
+                        // swiper that is scrolled right and gets fewer cards than fill the row stays
+                        // shifted left, with no arrow to scroll back.
+                        key={searchTerm ?? ""}
                         data={languagesToDisplay}
                         cardSpec={cardSpec}
                         getReactElement={(l: ILanguage, index: number) => (

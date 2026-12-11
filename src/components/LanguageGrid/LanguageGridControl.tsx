@@ -1,4 +1,4 @@
-import React from "react";
+import { codeSplit } from "../../codeSplit";
 import { ILanguageGridRowData } from "./LanguageGridColumns";
 export interface ILanguageGridControlProps {
     setExportColumnInfo?: (
@@ -8,20 +8,10 @@ export interface ILanguageGridControlProps {
     setExportData?: (data: ILanguageGridRowData[]) => void;
 }
 
-// This is wrapped so that we can keep all the javascript involved in the grid
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
-export const LanguageGridControl: React.FunctionComponent<ILanguageGridControlProps> = (
-    props
-) => {
-    const LanguageGridControlInternal = React.lazy(
-        () =>
-            import(
-                /* webpackChunkName: "languageGridControlInternal" */ "./LanguageGridControlInternal"
-            )
-    );
-    return (
-        <React.Suspense fallback={<div>Loading Language Grid...</div>}>
-            <LanguageGridControlInternal {...props} />
-        </React.Suspense>
-    );
-};
+export const LanguageGridControl = codeSplit<ILanguageGridControlProps>(
+    () =>
+        import(
+            /* webpackChunkName: "languageGridControlInternal" */ "./LanguageGridControlInternal"
+        ),
+    <div>Loading Language Grid...</div>
+);
