@@ -1,4 +1,4 @@
-import React from "react";
+import { codeSplit } from "../../codeSplit";
 import { IUploaderGridData } from "./UploaderGridColumns";
 export interface IUploaderGridControlProps {
     setExportColumnInfo?: (
@@ -8,20 +8,10 @@ export interface IUploaderGridControlProps {
     setExportData?: (data: IUploaderGridData[]) => void;
 }
 
-// This is wrapped so that we can keep all the javascript involved in the grid
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
-export const UploaderGridControl: React.FunctionComponent<IUploaderGridControlProps> = (
-    props
-) => {
-    const UploaderGridControlInternal = React.lazy(
-        () =>
-            import(
-                /* webpackChunkName: "uploaderGridControlInternal" */ "./UploaderGridControlInternal"
-            )
-    );
-    return (
-        <React.Suspense fallback={<div>Loading Uploader Grid...</div>}>
-            <UploaderGridControlInternal {...props} />
-        </React.Suspense>
-    );
-};
+export const UploaderGridControl = codeSplit<IUploaderGridControlProps>(
+    () =>
+        import(
+            /* webpackChunkName: "uploaderGridControlInternal" */ "./UploaderGridControlInternal"
+        ),
+    <div>Loading Uploader Grid...</div>
+);
