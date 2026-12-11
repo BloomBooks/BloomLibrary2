@@ -54,6 +54,7 @@ import {
 
 import { useGridConfigInUrl } from "./useGridConfigInUrl";
 import { useGridPage } from "./useGridPage";
+import { limitToBooksUserMaySee } from "./limitToBooksUserMaySee";
 import { ResetGridViewButton } from "./ResetGridViewButton";
 import { Book } from "../../model/Book";
 import StaffPanel from "../Admin/StaffPanel";
@@ -455,29 +456,7 @@ function CombineGridAndSearchBoxFilter(
             }
         }
     });
-    // only moderators or uploaders can see draft (or out-of-circulation)
-    // books (BL-12973)
-    if (!user) {
-        // if we don't know who the user is, we assume they are not a moderator
-        f.draft = BooleanOptions.No;
-        f.inCirculation = BooleanOptions.Yes;
-    } else if (!user.moderator) {
-        // if the user is not a moderator, allow draft (or out-of-circulation)
-        // books only if they are the uploader
-        f.anyOfThese = f.anyOfThese || [];
-        f.anyOfThese.push({
-            draft: BooleanOptions.No,
-            inCirculation: BooleanOptions.Yes,
-        });
-        f.anyOfThese.push({
-            // Match this user's own books by uploader objectId (an indexed pointer lookup) rather
-            // than `search: uploader:<email>`, which is an unindexed regex $inQuery over the whole
-            // _User table and times out (500) inside this $or on large data. See BL-16563.
-            uploaderObjectId: user.objectId,
-            draft: BooleanOptions.All,
-            inCirculation: BooleanOptions.All,
-        });
-    }
+    limitToBooksUserMaySee(f, user);
     return f;
 }
 
