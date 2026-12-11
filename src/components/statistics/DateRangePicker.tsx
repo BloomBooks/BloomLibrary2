@@ -35,6 +35,11 @@ export const DateRangePicker: React.FunctionComponent<{
     setRange: (range: IDateRange) => void;
 }> = (props) => {
     const [open, setOpen] = useState(false);
+    // The picker closes once a choice is made; the button reopens it for another.
+    const setRange = (range: IDateRange) => {
+        props.setRange(range);
+        setOpen(false);
+    };
 
     const l10n = useIntl();
 
@@ -82,7 +87,7 @@ export const DateRangePicker: React.FunctionComponent<{
                                         : "custom"
                                 }
                                 onChange={() => {
-                                    props.setRange({
+                                    setRange({
                                         startDate: undefined,
                                         endDate: undefined,
                                     });
@@ -125,7 +130,7 @@ export const DateRangePicker: React.FunctionComponent<{
                                     onChange={(start: any) => {
                                         if (start)
                                             // We don't currently have a way to detect that they want to set the start back to infinity.
-                                            props.setRange({
+                                            setRange({
                                                 ...props.range,
                                                 startDate: toUTCDate(start),
                                             });
@@ -155,7 +160,7 @@ export const DateRangePicker: React.FunctionComponent<{
                                     onChange={(d: Date | Date[]) => {
                                         const end = d as Date;
                                         if (end)
-                                            props.setRange({
+                                            setRange({
                                                 ...props.range,
                                                 // If they've chosen the current day as the end,
                                                 // we presume they'd be happy if we just remember
