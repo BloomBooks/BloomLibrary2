@@ -14,19 +14,15 @@ import { useGetUserIsModerator } from "../../connection/LoggedInUser";
 import ExpandMoreIcon from "@material-ui/icons/ExpandMore";
 import { commonUI } from "../../theme";
 import { ControlsBox } from "./ControlsBox";
+import { codeSplit } from "../../codeSplit";
 
-// These MUST be defined at module scope, not inside the component. React.lazy()
-// returns a new component type on every call, so creating them during render
-// makes React unmount and remount the children on every re-render, throwing away
-// their state. In particular that reset StaffPanel's "modified" flag (disabling
-// Save) whenever hiding a book re-rendered this via the observed inCirculation.
-// BL-16519.
-// causes webpack to create a chunk for this which we only download as needed.
-const StaffPanel = React.lazy(
-    () => import(/* webpackChunkName: "staffPanel" */ "../Admin/StaffPanel")
+const StaffPanel = codeSplit(
+    () => import(/* webpackChunkName: "staffPanel" */ "../Admin/StaffPanel"),
+    <div>Loading chunk for showing staff panel...</div>
 );
-const ReactJsonView = React.lazy(
-    () => import(/* webpackChunkName: "react-json-view" */ "react-json-view")
+const ReactJsonView = codeSplit(
+    () => import(/* webpackChunkName: "react-json-view" */ "react-json-view"),
+    <div>Loading chunk for showing json...</div>
 );
 
 export const StaffControlsBox: React.FunctionComponent<{
@@ -90,13 +86,7 @@ export const StaffControlsBox: React.FunctionComponent<{
                     Staff Controls
                 </AccordionSummary>
                 <AccordionDetails>
-                    <React.Suspense
-                        fallback={
-                            <div>Loading chunk for showing staff panel...</div>
-                        }
-                    >
-                        <StaffPanel book={props.book!}></StaffPanel>
-                    </React.Suspense>
+                    <StaffPanel book={props.book!}></StaffPanel>
                 </AccordionDetails>
             </Accordion>
             <Accordion>
@@ -125,16 +115,7 @@ export const StaffControlsBox: React.FunctionComponent<{
                             width: calc(95vw - 4em);
                         `}
                     >
-                        <React.Suspense
-                            fallback={
-                                <div>Loading chunk for showing json...</div>
-                            }
-                        >
-                            <ReactJsonView
-                                src={bookForDisplay}
-                                theme="monokai"
-                            />
-                        </React.Suspense>
+                        <ReactJsonView src={bookForDisplay} theme="monokai" />
                     </div>
                 </AccordionDetails>
             </Accordion>

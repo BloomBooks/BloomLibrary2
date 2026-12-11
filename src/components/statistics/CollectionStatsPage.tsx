@@ -1,6 +1,6 @@
 import { css } from "@emotion/react";
 
-import React, { useState, useMemo, useEffect, ReactNode } from "react";
+import React, { useState, useMemo, useLayoutEffect, ReactNode } from "react";
 import ReactDOM from "react-dom";
 import { useGetCollection } from "../../model/Collections";
 
@@ -131,30 +131,19 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
         return x;
     }, [l10n]);
 
-    const screenIndex = props.screen
-        ? screens.findIndex((s) => s.urlKey === props.screen)
-        : 0;
-
-    const [currentScreenIndex, setCurrentScreenIndex] = useState(screenIndex);
+    // The URL says which screen to show, so that people can bookmark and share it, and Back and
+    // Forward move between screens. A screen the URL names but we don't have shows the overview.
+    const currentScreenIndex = Math.max(
+        0,
+        screens.findIndex((s) => s.urlKey === (props.screen ?? "overview"))
+    );
+    const showScreen = (index: number) => {
+        const indexOfStats = history.location.pathname.indexOf("/stats");
+        const base = history.location.pathname.substring(0, indexOfStats + 6);
+        // we don't have "stats/overview", just "stats".
+        history.push(index < 1 ? base : `${base}/${screens[index].urlKey}`);
+    };
     const [screenBackgroundColor, setScreenBackgroundColor] = useState("white");
-
-    // update the URL to reflect navigation within the stats screen so that people can bookmark and share URLs.
-    useEffect(() => {
-        if (history) {
-            const indexOfStats = history.location.pathname.indexOf("/stats");
-            const base = history.location.pathname.substring(
-                0,
-                indexOfStats + 6
-            );
-            const newUrl =
-                currentScreenIndex < 1 // couldn't make sense of the url (-1) or just the overview screen (0)
-                    ? base // we don't have "stats/overview", just "stats".
-                    : `${base}/${screens[currentScreenIndex].urlKey}`;
-            if (newUrl !== history.location.pathname) {
-                history.push(newUrl);
-            }
-        }
-    }, [currentScreenIndex, screens, history]);
 
     const [exportDataFn, setExportDataFn] = useState<
         ExportDataFn | undefined
@@ -162,10 +151,19 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
     const [waiting, setWaiting] = useState(true);
     const [dateRange, setDateRange] = useDateRangeQueryParam();
 
-    // this will normally be undefined. It gets defined if there is an svg we want to make downloadable
-    const svgForDownloading = document.querySelector(
-        "#svg-wrapper svg"
-    )! as HTMLElement;
+    // The svg we want to make downloadable, if the screen shows one. Any render can change which
+    // screen's DOM is showing, so it is looked for after every render, with no dependency list;
+    // setting the same element again doesn't re-render.
+    const [
+        svgForDownloading,
+        setSvgForDownloading,
+    ] = useState<HTMLElement | null>(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useLayoutEffect(() => {
+        setSvgForDownloading(
+            document.querySelector<HTMLElement>("#svg-wrapper svg")
+        );
+    });
 
     // remains empty (and unused) except in byLanguageGroups mode, when a callback sets it.
     //const [booksAndLanguages, setBooksAndLanguages] = useState("");
@@ -230,7 +228,7 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
                         onChange={(e) => {
                             // clear the export function when we switch screens. Let the screen call us back with the new function
                             setExportDataFn(undefined);
-                            setCurrentScreenIndex(e.target.value as number);
+                            showScreen(Number(e.target.value));
                         }}
                         inputProps={{
                             name: "age",

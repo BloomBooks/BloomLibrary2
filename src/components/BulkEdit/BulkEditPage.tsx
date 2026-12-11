@@ -152,8 +152,12 @@ const BulkEditPage: React.FunctionComponent<IBulkEditPageProps> = observer(
                     operations[selectedOperation].control}
 
                 <GridControl
+                    // A new grid after each bulk change, so that it queries the changed books again,
+                    // and for a new search, so that it starts on its first page with no book's
+                    // editor open.
+                    key={`${refreshIndex}/${contextFilter.search}`}
                     showFilterSpec={true}
-                    // the need to preserve the grid's filter state this way this is related to the problem described on the comment above class FilterHolder
+                    // The new grid starts from the filters the last one had; see FilterHolder.
                     initialGridFilters={staticCurrentFilter.gridColumnFilters}
                     contextFilter={contextFilter}
                     setCurrentFilter={(
@@ -169,10 +173,9 @@ const BulkEditPage: React.FunctionComponent<IBulkEditPageProps> = observer(
     }
 );
 
-// This is a kludge but something in GridControlInternal is apparently causing it to completely reset if
-// any state changes in its parent (BulkEditPage). So for example you can't type in a filter header field.
-// To work around this, we keep the state *outside* of BulkEditPage, and let any of its children that need
-// to know the current filter instead subscribe to it using mobx.observer.
+// The grid's filters are kept here, outside BulkEditPage and its grid, so that they survive the new grid
+// made after each bulk change. The panels that act on the filtered books read the current filter from
+// here, as mobx observers.
 export class FilterHolder {
     public completeFilter: IFilter = {}; //includes the search box
     public gridColumnFilters: GridFilter[] = []; //just the filters from the headers of the columns

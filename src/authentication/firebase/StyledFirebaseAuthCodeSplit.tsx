@@ -3,9 +3,9 @@ import React, { useEffect, useState } from "react";
 // See https://firebase.google.com/docs/web/modular-upgrade
 import firebase from "firebase/compat/app";
 import { getFirebaseAuth } from "./firebase";
+import { codeSplit } from "../../codeSplit";
 
-// StyledFirebaseAuth wrapped twice so that we can keep all the javascript involved in Firebase
-// in a separate js file, downloaded to the user's browser only if he/she needs it.
+// Shows the sign-in widget, whose javascript is in a separate js file (see codeSplit below).
 // Because StyledFirebaseAuth needs to be initialized with objects only available
 // after the getFirebaseAuth() promise is fulfilled, we must hide the inner wrapper until then.
 export const StyledFirebaseAuthCodeSplit: React.FunctionComponent<{
@@ -27,17 +27,15 @@ export const StyledFirebaseAuthCodeSplit: React.FunctionComponent<{
     );
 };
 
-// Made once, outside any render: a React.lazy made during a render is a new component type each
-// time, so React would unmount FirebaseUI's widget and start another on every render, losing a
-// sign-in that is under way.
-const StyledFirebaseAuth = React.lazy(
+const StyledFirebaseAuth = codeSplit(
     () =>
         import(
             /* webpackChunkName: "firebase" */ "react-firebaseui/StyledFirebaseAuth"
-        )
+        ),
+    <div>Loading login screen...</div>
 );
 
-// This inner wrapper splits the code of StyledFirebaseAuth itself into a separate chunk.
+// This inner wrapper gives StyledFirebaseAuth its configuration, once Firebase is ready.
 const StyledFirebaseAuthCodeSplitInner: React.FunctionComponent<{
     loginComplete: () => void;
 }> = (props) => {
@@ -89,11 +87,9 @@ const StyledFirebaseAuthCodeSplitInner: React.FunctionComponent<{
         },
     };
     return (
-        <React.Suspense fallback={<div>Loading login screen...</div>}>
-            <StyledFirebaseAuth
-                uiConfig={uiConfig as any}
-                firebaseAuth={firebase.auth()}
-            />
-        </React.Suspense>
+        <StyledFirebaseAuth
+            uiConfig={uiConfig as any}
+            firebaseAuth={firebase.auth()}
+        />
     );
 };
