@@ -13,6 +13,7 @@ import { appHostedSegment } from "../components/appHosted/AppHostedUtils";
 import { generateCollectionFromFilters } from "../components/CollectionSubsetPage";
 import { isFacetedSearchString } from "../connection/LibraryQueryHooks";
 import { getContextLangTagFromLanguageSegment } from "../components/Routes";
+import { booksUploadedBy } from "../components/Grid/limitToBooksUserMaySee";
 
 /* From original design: Each collection has
     id
@@ -203,15 +204,7 @@ export function useGetCollection(
         // a way to move it to cacheChildCollections
         if (explicitCollection.urlKey === "my-books") {
             if (user?.objectId) {
-                // Match the user's own books by uploader objectId (an indexed pointer lookup)
-                // rather than `search: "uploader:<email>"`, which is an unindexed regex $inQuery
-                // over the whole _User table and can time out (500). Same fix as BL-16563.
-                const filterOnUserAsUploader: IFilter = {
-                    uploaderObjectId: user.objectId,
-                    draft: BooleanOptions.All,
-                    inCirculation: BooleanOptions.All,
-                };
-                explicitCollection.filter = filterOnUserAsUploader;
+                explicitCollection.filter = booksUploadedBy(user.objectId);
             }
         }
         collection = explicitCollection;
