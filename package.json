@@ -22,7 +22,7 @@
         "crowdin-download": "crowdin download sources --config src/translations/crowdin.yml && crowdin download --config src/translations/crowdin.yml",
         "lint": "eslint \"src/**/!(*.d).ts{,x}\"",
         "prepare": "husky install",
-        "postinstall": "husky install && shx rm -rf .git/hooks && shx ln -s ../.husky .git/hooks"
+        "postinstall": "husky install && node scripts/linkGitHooks.mjs"
     },
     "dependencies": {
         "@contentful/rich-text-react-renderer": "15.22.11",
