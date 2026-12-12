@@ -1,4 +1,4 @@
-// Run by "postinstall", after "husky install". Husky points git at .husky through core.hooksPath,
+// Run by "prepare", after "husky install". Husky points git at .husky through core.hooksPath,
 // but GitKraken runs the hooks in .git/hooks and ignores core.hooksPath, so in a clone .git/hooks
 // becomes a link to .husky.
 //
@@ -26,9 +26,12 @@ export function linkGitHooks(root) {
     return true;
 }
 
+// Real paths on both sides, since a clone opened through a junction, link or subst drive gives
+// argv[1] a path that differs from the module's real path.
 if (
     process.argv[1] &&
-    path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    fs.realpathSync(process.argv[1]) ===
+        fs.realpathSync(fileURLToPath(import.meta.url))
 ) {
     linkGitHooks(process.cwd());
 }
