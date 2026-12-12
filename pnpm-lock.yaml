@@ -348,9 +348,6 @@ importers:
             rollup-plugin-visualizer:
                 specifier: 5.12.0
                 version: 5.12.0(rollup@4.61.0)
-            shx:
-                specifier: 0.3.3
-                version: 0.3.3
             source-map-explorer:
                 specifier: 2.5.2
                 version: 2.5.2
@@ -9082,14 +9079,6 @@ packages:
         engines: { node: ">=4" }
         hasBin: true
 
-    shx@0.3.3:
-        resolution:
-            {
-                integrity: sha512-nZJ3HFWVoTSyyB+evEKjJ1STiixGztlqwKLTUNV5KqMWtGey9fTd4KU1gdZ1X9BV6215pswQ/Jew9NsuS/fNDA==,
-            }
-        engines: { node: ">=6" }
-        hasBin: true
-
     side-channel-list@1.0.1:
         resolution:
             {
@@ -16338,11 +16327,6 @@ snapshots:
             glob: 7.2.3
             interpret: 1.4.0
             rechoir: 0.6.2
-
-    shx@0.3.3:
-        dependencies:
-            minimist: 1.2.8
-            shelljs: 0.8.5
 
     side-channel-list@1.0.1:
         dependencies:
