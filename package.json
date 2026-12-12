@@ -151,7 +151,7 @@
         "source-map-explorer": "2.5.2",
         "storybook": "8.6.19",
         "temp-dir": "2.0.0",
-        "terser": "5.36.0",
+        "terser": "5.51.3",
         "typescript": "6.0.3",
         "typescript-eslint": "8.62.1",
         "vite": "6.4.6",
