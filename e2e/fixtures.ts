@@ -18,6 +18,7 @@ import {
     signOutOfDevParse,
 } from "./helpers/devBooks";
 import type { TestAccount } from "./helpers/account";
+import { FakeLibrary, installFakeLibrary } from "./fakeLibrary/fakeLibrary";
 
 // Every test imports `test` and `expect` from here, not from @playwright/test, so that the guard
 // below runs for every test.
@@ -59,7 +60,28 @@ export interface DevBooks {
 
 type DevParseSession = Awaited<ReturnType<typeof signInToDevParse>>;
 
-export const test = base.extend<{ devOnlyGuard: void; devBooks: DevBooks }>({
+export const test = base.extend<{
+    devOnlyGuard: void;
+    devBooks: DevBooks;
+    fakeLibrary: FakeLibrary;
+}>({
+    // Answers every request to Parse, Contentful and S3 from the data that the test adds, and lets
+    // no request reach any other server but the local dev server (fakeLibrary/fakeLibrary.ts). A
+    // request that it cannot answer fails the test, which names it.
+    fakeLibrary: async ({ context, baseURL }, giveToTest, testInfo) => {
+        const problems: string[] = [];
+        const library = await installFakeLibrary(
+            context,
+            new URL(baseURL ?? "").host,
+            problems
+        );
+        await giveToTest(library);
+        if (problems.length > 0)
+            throw new Error(
+                `The page made requests that the fake library could not answer. ${testInfo.title}:\n` +
+                    problems.join("\n")
+            );
+    },
     // Signs in to dev's parse server as the test account, and as any other account that owns a
     // book that the test makes, and deletes those books when the test ends, whether it passed or
     // not. Before an account's first book, it deletes any of that account's books that a stopped
