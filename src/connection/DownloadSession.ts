@@ -17,6 +17,10 @@ export const kExpiryMarginMs = 60 * 1000;
 // for longer than this after it was granted.
 export const kMaxSessionMs = 60 * 60 * 1000;
 
+// How long the download-session request (its answer and body) may take before it counts as failed,
+// so a stalled request can't hold up this download and every later one that shares it.
+export const kSessionRequestTimeoutMs = 15 * 1000;
+
 // The API worker rejected the Turnstile token (403). Other failures are plain Errors.
 export class DownloadSessionRejectedError extends Error {
     constructor() {
@@ -51,6 +55,12 @@ export function createDownloadSessionManager(
 
     async function requestSession(): Promise<void> {
         const token = await deps.getToken();
+        // Turnstile has its own time limits, and may be waiting for the user; only the request to
+        // the API is timed here.
+        await withTimeout(postToken(token), kSessionRequestTimeoutMs);
+    }
+
+    async function postToken(token: string): Promise<void> {
         const response = await deps.post(
             JSON.stringify({ turnstileToken: token })
         );
@@ -80,6 +90,26 @@ export function createDownloadSessionManager(
     }
 
     return { ensure, hasFreshSession };
+}
+
+// Not AbortController: Chrome 64, which the site supports, doesn't have it.
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(
+            () => reject(new Error(`download-session took over ${ms} ms`)),
+            ms
+        );
+        promise.then(
+            (value) => {
+                clearTimeout(timer);
+                resolve(value);
+            },
+            (error) => {
+                clearTimeout(timer);
+                reject(error);
+            }
+        );
+    });
 }
 
 const downloadSession = createDownloadSessionManager({

@@ -4,6 +4,7 @@ import {
     IDownloadSessionDeps,
     kExpiryMarginMs,
     kMaxSessionMs,
+    kSessionRequestTimeoutMs,
 } from "./DownloadSession";
 
 const start = Date.parse("2026-12-14T12:00:00Z");
@@ -158,6 +159,28 @@ describe("download session", () => {
         await Promise.all(downloads);
         expect(getToken).toHaveBeenCalledTimes(1);
         expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives up on a request that stalls, so a later download can try again", async () => {
+        vi.useFakeTimers();
+        try {
+            const { manager, post } = setup([
+                () => new Promise<Response>(() => {}),
+                () =>
+                    Promise.resolve(
+                        jsonResponse(200, { expiresAt: anHourLater })
+                    ),
+            ]);
+            const stalled = manager.ensure();
+            const outcome = expect(stalled).rejects.toThrow(/took over/);
+            await vi.advanceTimersByTimeAsync(kSessionRequestTimeoutMs + 1);
+            await outcome;
+            await manager.ensure();
+            expect(post).toHaveBeenCalledTimes(2);
+            expect(manager.hasFreshSession()).toBe(true);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("lets downloads that start together share one failure", async () => {
