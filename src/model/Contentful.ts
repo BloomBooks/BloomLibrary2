@@ -1,4 +1,4 @@
-import { IFilter, parseBooleanOptions } from "../IFilter";
+import { parseBooleanOptions } from "../IFilter";
 import {
     IBanner,
     IMedia,
@@ -46,9 +46,6 @@ export function convertContentfulCollectionToICollection(
         item.fields.filter.otherTags = item.fields.filter.tag;
         delete item.fields.filter.tag;
     }
-    const { filter, excludeLanguageRows } = takeExcludeLanguageRowsOutOfFilter(
-        item.fields.filter
-    );
 
     const result: ICollection = {
         contentfulId: item.sys.id as string,
@@ -63,8 +60,8 @@ export function convertContentfulCollectionToICollection(
         urlForBloomPubBundle: item.fields.urlForBloomPubBundle,
         urlForBloomSourceBundle: item.fields.urlForBloomSourceBundle,
         urlForAlphaTiles: item.fields.urlForAlphaTiles,
-        filter,
-        excludeLanguageRows,
+        filter: item.fields.filter,
+        languagesWithoutGroups: item.fields.languagesWithoutGroups,
         statisticsQuerySpec: item.fields.statisticsQuerySpec,
         iconForCardAndDefaultBanner: icon,
         sponsorshipImage: sponsorshipImage,
@@ -109,36 +106,6 @@ export function convertContentfulCollectionToICollection(
         result.filter = { otherTags: "bookshelf:" + result.urlKey };
     }
     return result;
-}
-
-// Editors can name languages to leave out of a by-language layout's rows as an
-// "excludeLanguageRows" array in the collection's filter JSON, so that no change to the
-// collection content type is needed. That key chooses which rows to show, not which books to
-// find, and constructParseBookQuery() copies every key of the filter into the Parse query, so it
-// has to come out of the filter here. The Contentful item is left unchanged.
-function takeExcludeLanguageRowsOutOfFilter(
-    contentfulFilter: any
-): { filter?: IFilter; excludeLanguageRows?: string[] } {
-    if (!contentfulFilter || !("excludeLanguageRows" in contentfulFilter)) {
-        return { filter: contentfulFilter };
-    }
-    const { excludeLanguageRows, ...filter } = contentfulFilter;
-    const languageTags = Array.isArray(excludeLanguageRows)
-        ? excludeLanguageRows
-        : undefined;
-    if (!languageTags) {
-        console.error(
-            `The collection filter's excludeLanguageRows should be an array of language tags, such as ["en","pt"], but it is ${JSON.stringify(
-                excludeLanguageRows
-            )}.`
-        );
-    }
-    return {
-        // A filter with no keys left would match every book in the library, so treat it as no
-        // filter, which lets useSimpleBookshelfFilter supply one.
-        filter: Object.keys(filter).length ? filter : undefined,
-        excludeLanguageRows: languageTags,
-    };
 }
 
 interface IContentfulMedia {

@@ -45,8 +45,6 @@ export const ByLanguageGroups: React.FunctionComponent<{
     titlePrefix: string;
     collection: ICollection;
     reportBooksAndLanguages?: (bookCount: number, langCount: number) => void;
-    // Sometimes it's nice to drop English, in particular.
-    excludeLanguages?: string[];
 }> = (props) => {
     const {
         waiting,
@@ -54,8 +52,7 @@ export const ByLanguageGroups: React.FunctionComponent<{
         rows,
     } = useGetLanguagesWithTheseBooks(
         props.collection,
-        props.reportBooksAndLanguages,
-        props.excludeLanguages
+        props.reportBooksAndLanguages
     );
 
     if (waiting) {
@@ -83,9 +80,9 @@ export const ByLanguageGroups: React.FunctionComponent<{
 
 export function useGetLanguagesWithTheseBooks(
     collection: ICollection,
-    reportBooksAndLanguages?: (bookCount: number, langCount: number) => void,
-    excludeLanguages?: string[]
+    reportBooksAndLanguages?: (bookCount: number, langCount: number) => void
 ) {
+    const languagesWithoutGroups = collection.languagesWithoutGroups;
     const filter: IFilter = collection.filter!;
     const searchResults = useSearchBooks(
         {
@@ -125,48 +122,62 @@ export function useGetLanguagesWithTheseBooks(
         searchResults.books.length,
         waiting,
     ]);
-    const langCount = langTagToBooks.size;
-    const totalBookCount = searchResults.totalMatchingRecords;
+    const { languagesByBookCount } = useContext(CachedTablesContext);
+    const languagesWithTheseBooks = useMemo(
+        () =>
+            languagesWithGroups(
+                languagesByBookCount,
+                langTagToBooks,
+                languagesWithoutGroups
+            ),
+        [languagesByBookCount, langTagToBooks, languagesWithoutGroups]
+    );
+    // When some languages get no group, the page's count covers only the groups it shows. Otherwise
+    // it keeps the query's own count, which includes books that a group drops as near-duplicates
+    // of another, so that the count on existing pages stays as it was.
+    const { bookCount: totalBookCount, langCount } =
+        languagesWithoutGroups?.length && langTagToBooks.size
+            ? countBooksAndLanguagesShown(
+                  languagesWithTheseBooks,
+                  langTagToBooks
+              )
+            : {
+                  bookCount: searchResults.totalMatchingRecords,
+                  langCount: langTagToBooks.size,
+              };
     useEffect(() => {
         if (reportBooksAndLanguages && !waiting) {
             reportBooksAndLanguages(totalBookCount, langCount);
         }
     }, [totalBookCount, langCount, reportBooksAndLanguages, waiting]);
-    const { languagesByBookCount } = useContext(CachedTablesContext);
     return {
         waiting,
-        languagesWithTheseBooks: useMemo(
-            () =>
-                languagesWithRows(
-                    languagesByBookCount,
-                    langTagToBooks,
-                    excludeLanguages
-                ),
-            [languagesByBookCount, langTagToBooks, excludeLanguages]
-        ),
+        languagesWithTheseBooks,
         rows: langTagToBooks,
     };
 }
 
-// The languages to show a row for, sorted by name: each language in `allLanguages` that has a row
-// in `langTagToBooks` and is not in `excludeLanguages`, then the row of books with no language,
-// if there is one. A book shows on the page as long as one of its languages has a row.
-export function languagesWithRows(
+// The languages to show a row or card for, sorted by name: each language in `allLanguages` that has
+// books in `langTagToBooks` and is not in `languagesWithoutGroups`, then the books with no language,
+// if there are any. A book shows on the page as long as one of its languages is shown.
+export function languagesWithGroups(
     allLanguages: ILanguage[],
     langTagToBooks: Map<string, IBasicBookInfo[]>,
-    excludeLanguages?: string[]
+    languagesWithoutGroups?: string[]
 ): ILanguage[] {
-    const hasRow = (isoCode: string) => !!langTagToBooks.get(isoCode)?.length;
+    const hasBooks = (isoCode: string) => !!langTagToBooks.get(isoCode)?.length;
     const result = allLanguages
         .filter(
-            (l) => hasRow(l.isoCode) && !excludeLanguages?.includes(l.isoCode)
+            (l) =>
+                hasBooks(l.isoCode) &&
+                !languagesWithoutGroups?.includes(l.isoCode)
         )
         .sort((x, y) =>
             getDisplayNamesForLanguage(x).combined.localeCompare(
                 getDisplayNamesForLanguage(y).combined
             )
         );
-    if (hasRow(kTagForNoLanguage)) {
+    if (hasBooks(kTagForNoLanguage)) {
         result.push({
             name: "", // Doesn't matter; it won't show up anywhere. Language.ts has code to get the right label.
             isoCode: kTagForNoLanguage,
@@ -175,6 +186,19 @@ export function languagesWithRows(
         });
     }
     return result;
+}
+
+// The number of languages in `shownLanguages` and the number of different books in their rows.
+// A book in the rows of two shown languages counts once.
+function countBooksAndLanguagesShown(
+    shownLanguages: ILanguage[],
+    langTagToBooks: Map<string, IBasicBookInfo[]>
+): { bookCount: number; langCount: number } {
+    const bookIds = new Set<string>();
+    shownLanguages.forEach((l) =>
+        langTagToBooks.get(l.isoCode)?.forEach((b) => bookIds.add(b.objectId))
+    );
+    return { bookCount: bookIds.size, langCount: shownLanguages.length };
 }
 
 // Makes a row of books for each language that some book is in. A book goes in the row of each of its
