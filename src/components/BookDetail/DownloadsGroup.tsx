@@ -25,6 +25,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import Typography from "@material-ui/core/Typography/Typography";
 import { commonUI } from "../../theme";
 import { BlorgLink } from "../BlorgLink";
+import { downloadBookFile } from "./BookDownload";
 
 interface IArtifactUI {
     icon: (props: React.SVGProps<SVGSVGElement>) => JSX.Element;
@@ -245,10 +246,9 @@ export const DownloadsGroup: React.FunctionComponent<{
                                                                     `Sorry, the uploader of this book has restricted downloading it to ${otherCountryRequired}`
                                                                 );
                                                             } else {
-                                                                // Empty: the server names the file.
-                                                                followUrl(
+                                                                downloadBookFile(
                                                                     downloadUrl,
-                                                                    ""
+                                                                    l10n
                                                                 );
                                                                 const params = getBookAnalyticsInfo(
                                                                     props.book,
@@ -305,37 +305,3 @@ export const DownloadsGroup: React.FunctionComponent<{
         </div>
     );
 });
-
-// There ought to be an easier way of doing this, but I can't find it.
-// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/download
-// indicates that there is an api browser.downloads.download, but it's not supported on at least
-// one browser, so this is safer.
-// Appreciation to https://davidwalsh.name/javascript-download for this idea.
-// The idea is to do whatever the browser would normally do when a link is clicked,
-// if the link has the specified url as its href, and (optionally) the specified fileName
-// as its download attribute. With a filename, the user will be given a chance to
-// save the specified file from the URL. Without one, potentially we might navigate to the
-// link, but the other main use case besides a simple file download is downloading to Bloom desktop,
-//  where the URL is a special one that causes Bloom Desktop to be launched to handle the download.
-export function followUrl(url: string, fileName?: string) {
-    // Create an invisible A element
-    const a = document.createElement("a");
-    a.style.display = "none";
-    document.body.appendChild(a);
-
-    // Set the HREF to the thing we want to download.
-    a.href = url;
-
-    // Use download attribute to specify filename and prevent actually navigating.
-    // An empty one lets the server's Content-Disposition name the file.
-    if (fileName !== undefined) {
-        a.setAttribute("download", fileName);
-    }
-
-    // Trigger the download by simulating click
-    a.click();
-
-    // Cleanup
-    window.URL.revokeObjectURL(a.href); // from copied example, not sure why
-    document.body.removeChild(a);
-}

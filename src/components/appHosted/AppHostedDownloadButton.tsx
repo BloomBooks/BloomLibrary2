@@ -16,6 +16,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { useLocation } from "react-router-dom";
 import { useGetArtifactSize } from "./AppHostedUtils";
 import { useCookies } from "react-cookie";
+import { BookDownloadLink } from "../BookDetail/BookDownload";
 
 // A button designed to be used when BL is embedded in an app.
 // It initiates download of the artifact (usually a bloompub) for the given book.
@@ -70,13 +71,8 @@ export const AppHostedDownloadButton: React.FunctionComponent<{
 
     return (
         // A link to download the file
-        <a
-            href={downloadUrl}
-            // This is more than a hint. Without an explicit download attribute,
-            // the browser will reload the whole SPA as it first tries to navigate
-            // to the URL, then discovers that it's just a download.
-            // Empty, because the server names the file.
-            download=""
+        <BookDownloadLink
+            url={downloadUrl}
             className={props.className} // support emotion
             onClick={() => {
                 const params = getBookAnalyticsInfo(
@@ -174,6 +170,6 @@ export const AppHostedDownloadButton: React.FunctionComponent<{
                     </p>
                 </div>
             </Button>
-        </a>
+        </BookDownloadLink>
     );
 };

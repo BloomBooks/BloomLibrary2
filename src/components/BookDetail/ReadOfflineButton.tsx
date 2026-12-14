@@ -10,6 +10,7 @@ import { ArtifactType } from "./ArtifactHelper";
 import { getBookAnalyticsInfo } from "../../analytics/BookAnalyticsInfo";
 import { track } from "../../analytics/Analytics";
 import { FormattedMessage, useIntl } from "react-intl";
+import { BookDownloadLink } from "./BookDownload";
 
 interface IProps {
     book: Book;
@@ -25,13 +26,8 @@ export const ReadOfflineButton: React.FunctionComponent<IProps> = (props) => {
     if (!downloadUrl) return null;
     return (
         // A link to download the .bloomd/.bloompub file
-        <a
-            href={downloadUrl}
-            // This is more than a hint. Without an explicit download attribute,
-            // the browser will reload the whole SPA as it first tries to navigate
-            // to the URL, then discovers that it's just a download.
-            // Empty, because the server names the file.
-            download=""
+        <BookDownloadLink
+            url={downloadUrl}
             onClick={() => {
                 const params = getBookAnalyticsInfo(
                     props.book,
@@ -102,6 +98,6 @@ export const ReadOfflineButton: React.FunctionComponent<IProps> = (props) => {
                     </p>
                 </div>
             </Button>
-        </a>
+        </BookDownloadLink>
     );
 };
