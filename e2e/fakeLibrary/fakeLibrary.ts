@@ -1,0 +1,257 @@
+// The fake library: answers every request that the browser makes to Bloom Library's servers
+// (Parse, Contentful, and the books' files on S3) from data that the test declared, so that a test
+// runs with no server but the local dev server. The `fakeLibrary` fixture in fixtures.ts installs
+// it; see "The fake library" in e2e/README.md.
+//
+// The site's own code does not change and cannot tell the difference: each answer has the real
+// server's format (see parseQuery.ts and contentfulQuery.ts).
+//
+// Every request that leaves the local dev server is one of these:
+// - for Parse, Contentful or S3: answered from the declared data. A request that the fake does not
+//   know how to answer (a class, an endpoint, an operator, a file it has no answer for) is a
+//   problem;
+// - for analytics, error reporting or web fonts: blocked, since nothing a test checks comes from
+//   them;
+// - anything else: a problem, and blocked.
+// The fixture fails the test with every problem's URL and reason, so that a page that starts to
+// depend on something new is noticed instead of becoming flaky.
+
+import type { BrowserContext, Request, Route } from "@playwright/test";
+import { DataSource } from "../../src/connection/DataSource";
+import { parseServerHost } from "../devSite";
+import {
+    ContentfulQueryError,
+    runContentfulEntriesQuery,
+} from "./contentfulQuery";
+import { getHarvesterBaseUrlFromBaseUrl } from "../../src/model/BookUrlUtils";
+import {
+    buildContentfulSpace,
+    buildParseDatabase,
+    FakeBook,
+    FakeLibraryData,
+} from "./data";
+import { ParseQueryError, ParseQueryParams, runParseQuery } from "./parseQuery";
+
+/** What the `fakeLibrary` fixture gives a test. */
+export interface FakeLibrary {
+    /** Add these books and collections (and the books' languages) to the library. The browser's requests from
+     * then on are answered from everything added so far. */
+    add(data: FakeLibraryData): void;
+}
+
+const kParseHost = parseServerHost(DataSource.Dev);
+
+// The image of the site's footer, which is on Contentful's image server but is no collection's.
+const kFooterImagePath = "PoweredByContentful";
+
+// Hosts whose requests are blocked without complaint: analytics, error reporting and web fonts.
+const kBlockedHosts = [
+    /(^|\.)mxpnl\.com$/,
+    /(^|\.)mixpanel\.com$/,
+    /(^|\.)sentry\.io$/,
+    /^fonts\.googleapis\.com$/,
+    /^fonts\.gstatic\.com$/,
+];
+
+// A 1×1 transparent PNG, for every image that the fake answers.
+const kPlaceholderPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    "base64"
+);
+const kPlaceholderSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+
+type DeclaredData = Required<FakeLibraryData>;
+type Answerer = (route: Route, data: DeclaredData) => Promise<void>;
+
+/** The function that answers requests to `hostname`, if the fake stands in for that host. */
+function answererFor(hostname: string): Answerer | undefined {
+    if (hostname === kParseHost) return answerParse;
+    if (["cdn.contentful.com", "preview.contentful.com"].includes(hostname))
+        return answerContentful;
+    if (hostname === "images.ctfassets.net") return answerContentfulImage;
+    if (hostname === "s3.amazonaws.com") return answerS3;
+    return undefined;
+}
+
+/**
+ * Answer the browser's requests to every host but `siteHost` from the data that the returned
+ * FakeLibrary is given. `problems` collects a line for each request that the fake could not
+ * answer.
+ */
+export async function installFakeLibrary(
+    context: BrowserContext,
+    siteHost: string,
+    problems: string[]
+): Promise<FakeLibrary> {
+    const data: DeclaredData = { books: [], collections: [] };
+    const recordProblem = (request: Request, reason: string) =>
+        problems.push(`${request.method()} ${request.url()}\n    ${reason}`);
+
+    await context.route(
+        (url) => url.host !== siteHost,
+        async (route) => {
+            const request = route.request();
+            const hostname = new URL(request.url()).hostname;
+            if (kBlockedHosts.some((h) => h.test(hostname)))
+                return route.abort("blockedbyclient");
+            const answer = answererFor(hostname);
+            if (!answer) {
+                recordProblem(
+                    request,
+                    "The fake library does not stand in for this host, and a test that uses it " +
+                        "reaches no other server."
+                );
+                return route.abort("blockedbyclient");
+            }
+            if (request.method() === "OPTIONS")
+                return route.fulfill({
+                    status: 204,
+                    headers: corsHeaders(request),
+                });
+            try {
+                await answer(route, data);
+            } catch (error) {
+                if (
+                    !(error instanceof ParseQueryError) &&
+                    !(error instanceof ContentfulQueryError) &&
+                    !(error instanceof UnansweredRequest)
+                )
+                    throw error;
+                recordProblem(request, error.message);
+                await route.fulfill({
+                    status: 500,
+                    headers: corsHeaders(request),
+                    body: `The fake library cannot answer this request: ${error.message}`,
+                });
+            }
+        }
+    );
+
+    return {
+        add: (more) => {
+            data.books.push(...(more.books ?? []));
+            data.collections.push(...(more.collections ?? []));
+        },
+    };
+}
+
+/** A request that the fake has no answer for. */
+class UnansweredRequest extends Error {}
+
+// The page's origin differs from each server's, so every answer lets the page read it.
+function corsHeaders(request: Request): Record<string, string> {
+    return {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+        "Access-Control-Allow-Headers":
+            request.headers()["access-control-request-headers"] ?? "*",
+    };
+}
+
+async function answerParse(route: Route, data: DeclaredData) {
+    const request = route.request();
+    const url = new URL(request.url());
+    const match = /^\/parse\/classes\/([^/]+)$/.exec(url.pathname);
+    if (!match)
+        throw new UnansweredRequest(
+            `The fake Parse server answers only queries of a class (/parse/classes/<class>).`
+        );
+    const className = match[1];
+    let params: ParseQueryParams & { _method?: string };
+    if (request.method() === "GET") {
+        params = {};
+        for (const [name, value] of url.searchParams)
+            (params as Record<string, unknown>)[name] =
+                name === "where" ? JSON.parse(value) : value;
+    } else if (request.method() === "POST") {
+        // A query too long for an address is a POST that says it is a GET.
+        params = request.postDataJSON() ?? {};
+        if (params._method !== "GET")
+            throw new UnansweredRequest(
+                `The fake Parse server does not write: this POST creates a ${className} record.`
+            );
+        delete params._method;
+    } else
+        throw new UnansweredRequest(
+            `The fake Parse server does not write: ${request.method()} of a ${className} record.`
+        );
+    const db = buildParseDatabase(data);
+    if (!(className in db))
+        throw new UnansweredRequest(
+            `The fake Parse server holds no "${className}" records.`
+        );
+    await route.fulfill({
+        status: 200,
+        headers: corsHeaders(request),
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify(runParseQuery(db, className, params)),
+    });
+}
+
+async function answerContentful(route: Route, data: DeclaredData) {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (
+        request.method() !== "GET" ||
+        !/^\/spaces\/[^/]+\/environments\/[^/]+\/entries$/.test(url.pathname)
+    )
+        throw new UnansweredRequest(
+            `The fake Contentful answers only queries of entries (GET /spaces/<space>/environments/<env>/entries).`
+        );
+    const answer = runContentfulEntriesQuery(
+        buildContentfulSpace(data),
+        url.searchParams
+    );
+    await route.fulfill({
+        status: 200,
+        headers: corsHeaders(request),
+        contentType: "application/vnd.contentful.delivery.v1+json",
+        body: JSON.stringify(answer),
+    });
+}
+
+async function answerContentfulImage(route: Route) {
+    const url = new URL(route.request().url());
+    if (!url.pathname.includes(kFooterImagePath))
+        throw new UnansweredRequest(
+            `The fake Contentful has no asset at this address.`
+        );
+    await route.fulfill({
+        status: 200,
+        contentType: "image/svg+xml",
+        body: kPlaceholderSvg,
+    });
+}
+
+/** The fake book whose folder holds the file at `url`: its upload folder or the harvester's. */
+function bookOfFile(url: string, books: FakeBook[]): FakeBook | undefined {
+    const lower = url.toLowerCase();
+    return books.find((book) =>
+        [
+            book.baseUrl,
+            getHarvesterBaseUrlFromBaseUrl(book.baseUrl, false),
+        ].some((folder) => folder && lower.startsWith(folder.toLowerCase()))
+    );
+}
+
+/** A file of a fake book: its thumbnails are answered with a placeholder image. */
+async function answerS3(route: Route, data: DeclaredData) {
+    const request = route.request();
+    const book = bookOfFile(request.url(), data.books);
+    if (!book)
+        throw new UnansweredRequest(
+            `This is no fake book's file; the fake library answers only for books that the test declared.`
+        );
+    // The harvester's thumbnails/thumbnail-256.png, or the legacy thumbnail-256.png in the upload.
+    if (!/\/thumbnail-\d+\.png$/.test(new URL(request.url()).pathname))
+        throw new UnansweredRequest(
+            `The fake library has no answer yet for this file of "${book.title}"; it answers only for thumbnails.`
+        );
+    await route.fulfill({
+        status: 200,
+        headers: corsHeaders(request),
+        contentType: "image/png",
+        body: kPlaceholderPng,
+    });
+}
