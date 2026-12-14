@@ -4,7 +4,11 @@ import { act } from "react-dom/test-utils";
 import { Book } from "../../../model/Book";
 import { ArtifactType, getArtifactUrl } from "../ArtifactHelper";
 import { getPanelUrl } from "./ArtifactVisibilityPanel";
-import { useDownloadToken } from "../BookDownload";
+import {
+    IDownloadToken,
+    kDownloadTokenRefreshMs,
+    useDownloadToken,
+} from "../BookDownload";
 
 const kToken = "acct=site&exp=1765717200&sig=abc";
 
@@ -23,6 +27,7 @@ function makeBook(): Book {
 
 describe("getPanelUrl", () => {
     const book = makeBook();
+    const ready = { pending: false, token: kToken };
 
     it.each([
         ArtifactType.pdf,
@@ -30,35 +35,45 @@ describe("getPanelUrl", () => {
         ArtifactType.bloomReader,
         ArtifactType.bloomSource,
     ])("adds the download token to the %s file's link", (type) => {
-        expect(getPanelUrl(book, type, kToken)).toBe(
+        expect(getPanelUrl(book, type, ready)).toBe(
             `${getArtifactUrl(book, type)}&${kToken}`
         );
     });
 
     it.each([ArtifactType.readOnline, ArtifactType.shellbook])(
-        "leaves the %s link alone",
+        "leaves the %s link alone, even while the token is on its way",
         (type) => {
-            expect(getPanelUrl(book, type, kToken)).toBe(
+            expect(getPanelUrl(book, type, ready)).toBe(
+                getArtifactUrl(book, type)
+            );
+            expect(getPanelUrl(book, type, { pending: true })).toBe(
                 getArtifactUrl(book, type)
             );
         }
     );
 
-    it("leaves file links alone until there is a token", () => {
-        expect(getPanelUrl(book, ArtifactType.pdf, undefined)).toBe(
+    it("gives a file no link to follow while the token is on its way", () => {
+        expect(
+            getPanelUrl(book, ArtifactType.pdf, { pending: true })
+        ).toBeUndefined();
+    });
+
+    it("links a file without a token when none could be had", () => {
+        expect(getPanelUrl(book, ArtifactType.pdf, { pending: false })).toBe(
             getArtifactUrl(book, ArtifactType.pdf)
         );
     });
+
     it("gives no link for a file that has no URL, even with a token", () => {
         const noName = makeBook();
         noName.baseUrl = "";
-        expect(getPanelUrl(noName, ArtifactType.pdf, kToken)).toBe("");
+        expect(getPanelUrl(noName, ArtifactType.pdf, ready)).toBe("");
     });
 });
 
 describe("useDownloadToken", () => {
     function renderHook(ensure: () => Promise<string>, enabled = true) {
-        const seen: Array<string | undefined> = [];
+        const seen: IDownloadToken[] = [];
         const Probe: React.FunctionComponent = () => {
             seen.push(useDownloadToken(enabled, ensure));
             return null;
@@ -67,40 +82,101 @@ describe("useDownloadToken", () => {
         act(() => {
             ReactDOM.render(<Probe />, container);
         });
-        return { seen, container };
+        const last = () => seen[seen.length - 1];
+        // React 17 runs effect cleanups after unmount returns; act() runs them now.
+        const unmount = () =>
+            act(() => {
+                ReactDOM.unmountComponentAtNode(container);
+            });
+        return { seen, last, unmount };
     }
 
     it("gets the token as soon as it mounts, before any click", async () => {
         const ensure = vi.fn(() => Promise.resolve(kToken));
-        const { seen, container } = renderHook(ensure);
+        const { last, unmount } = renderHook(ensure);
         expect(ensure).toHaveBeenCalledTimes(1);
+        expect(last()).toEqual({ pending: true, token: undefined });
         await act(async () => {
             await Promise.resolve();
         });
-        expect(seen[seen.length - 1]).toBe(kToken);
-        ReactDOM.unmountComponentAtNode(container);
+        expect(last()).toEqual({ pending: false, token: kToken });
+        unmount();
+    });
+
+    it("renews the token while the panel stays open, and stops once it closes", async () => {
+        vi.useFakeTimers();
+        try {
+            const renewed = "acct=site&exp=1765720800&sig=def";
+            const ensure = vi
+                .fn<() => Promise<string>>()
+                .mockResolvedValueOnce(kToken)
+                .mockResolvedValue(renewed);
+            const { last, unmount } = renderHook(ensure);
+            await act(async () => {
+                await Promise.resolve();
+            });
+            expect(last().token).toBe(kToken);
+            await act(async () => {
+                vi.advanceTimersByTime(kDownloadTokenRefreshMs);
+                await Promise.resolve();
+            });
+            expect(ensure).toHaveBeenCalledTimes(2);
+            expect(last().token).toBe(renewed);
+            unmount();
+            vi.advanceTimersByTime(kDownloadTokenRefreshMs * 3);
+            expect(ensure).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("keeps the token it has when a renewal fails, and stops asking", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            const ensure = vi
+                .fn<() => Promise<string>>()
+                .mockResolvedValueOnce(kToken)
+                .mockRejectedValue(new Error("network"));
+            const { last, unmount } = renderHook(ensure);
+            await act(async () => {
+                await Promise.resolve();
+            });
+            await act(async () => {
+                vi.advanceTimersByTime(kDownloadTokenRefreshMs);
+                await Promise.resolve();
+            });
+            expect(ensure).toHaveBeenCalledTimes(2);
+            expect(last()).toEqual({ pending: false, token: kToken });
+            vi.advanceTimersByTime(kDownloadTokenRefreshMs * 3);
+            expect(ensure).toHaveBeenCalledTimes(2);
+            unmount();
+        } finally {
+            vi.useRealTimers();
+            vi.restoreAllMocks();
+        }
     });
 
     it("asks for no token while disabled (a book with no harvested files)", async () => {
         const ensure = vi.fn(() => Promise.resolve(kToken));
-        const { seen, container } = renderHook(ensure, false);
+        const { seen, unmount } = renderHook(ensure, false);
         await act(async () => {
             await Promise.resolve();
         });
         expect(ensure).not.toHaveBeenCalled();
-        expect(seen.every((t) => t === undefined)).toBe(true);
-        ReactDOM.unmountComponentAtNode(container);
+        expect(seen.every((t) => !t.pending && !t.token)).toBe(true);
+        unmount();
     });
 
-    it("stays undefined when no token can be had", async () => {
+    it("stops waiting, with no token, when none can be had", async () => {
         vi.spyOn(console, "warn").mockImplementation(() => {});
         const ensure = vi.fn(() => Promise.reject(new Error("403")));
-        const { seen, container } = renderHook(ensure);
+        const { last, unmount } = renderHook(ensure);
         await act(async () => {
             await Promise.resolve();
         });
-        expect(seen.every((t) => t === undefined)).toBe(true);
-        ReactDOM.unmountComponentAtNode(container);
+        expect(last()).toEqual({ pending: false, token: undefined });
+        unmount();
         vi.restoreAllMocks();
     });
 });

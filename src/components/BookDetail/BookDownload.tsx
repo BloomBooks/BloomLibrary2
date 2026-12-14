@@ -71,29 +71,59 @@ export const BookDownloadLink: React.FunctionComponent<{
     );
 };
 
+// How often useDownloadToken asks for its token again. The session answers from its cache until
+// the token is within kExpiryMarginMs (60 s) of expiring, then renews it, so asking more often
+// than that margin keeps the links' token current.
+export const kDownloadTokenRefreshMs = 30 * 1000;
+
+// What useDownloadToken gives: `pending` is true until the first request for a token has
+// succeeded or failed; after a failure `token` is undefined and the links go without one, as
+// downloadBookFile's do.
+export interface IDownloadToken {
+    pending: boolean;
+    token?: string;
+}
+
 // A download token for links that a user opens without going through downloadBookFile (the staff
 // formats panel opens files in a new tab, where waiting for a token after the click would trip
 // popup blockers). It is fetched when the component that uses it mounts, if enabled, so mount it
-// only when it is shown; until the token arrives, or if it can't be had, this is undefined.
+// only when it is shown, and renewed while it stays mounted. After a failure it stops asking, so
+// an open panel doesn't keep running Turnstile against an API that refuses or isn't there.
 export function useDownloadToken(
     enabled: boolean,
     ensureSession: () => Promise<string> = ensureDownloadSession
-): string | undefined {
-    const [token, setToken] = useState<string | undefined>();
+): IDownloadToken {
+    const [state, setState] = useState<{ settled: boolean; token?: string }>({
+        settled: false,
+    });
     useEffect(() => {
         if (!enabled) return;
         let mounted = true;
-        ensureSession().then(
-            (t) => {
-                if (mounted) setToken(t);
-            },
-            (error) => console.warn("Could not get a download token", error)
-        );
+        const refresh = () =>
+            ensureSession().then(
+                (token) => {
+                    if (mounted) setState({ settled: true, token });
+                },
+                (error) => {
+                    console.warn("Could not get a download token", error);
+                    window.clearInterval(timer);
+                    // A failed renewal keeps the token we have; it is good until it expires.
+                    if (mounted)
+                        setState((previous) => ({
+                            ...previous,
+                            settled: true,
+                        }));
+                }
+            );
+        // refresh's failure handler runs after this line, so `timer` is set by then.
+        const timer = window.setInterval(refresh, kDownloadTokenRefreshMs);
+        refresh();
         return () => {
             mounted = false;
+            window.clearInterval(timer);
         };
     }, [enabled, ensureSession]);
-    return token;
+    return { pending: enabled && !state.settled, token: state.token };
 }
 
 // There ought to be an easier way of doing this, but I can't find it.

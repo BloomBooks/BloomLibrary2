@@ -13,7 +13,7 @@ import {
     isBookFileArtifact,
 } from "../ArtifactHelper";
 import { Book } from "../../../model/Book";
-import { useDownloadToken } from "../BookDownload";
+import { IDownloadToken, useDownloadToken } from "../BookDownload";
 import { addDownloadToken } from "../../../connection/DownloadSession";
 
 // A set of controls by which the user can hide or show the artifacts for a book
@@ -179,15 +179,19 @@ export const StandAloneHarvesterArtifactUserControl: React.FunctionComponent<{
 //     };
 // }
 
-// A book file's link carries the download token once the panel has one.
+// A book file's link carries the download token. While the token is on its way the link is
+// undefined (not clickable), because a tab opened without it would be refused; if no token can
+// be had, the link goes without one.
 export function getPanelUrl(
     book: Book,
     artifactType: ArtifactType,
-    downloadToken: string | undefined
-): string {
+    downloadToken: IDownloadToken
+): string | undefined {
     const url = getArtifactUrl(book, artifactType);
     // getArtifactUrl gives "" when there is no file (e.g. no PDF name); that stays "".
-    return url && isBookFileArtifact(artifactType) && downloadToken
-        ? addDownloadToken(url, downloadToken)
+    if (!url || !isBookFileArtifact(artifactType)) return url;
+    if (downloadToken.pending) return undefined;
+    return downloadToken.token
+        ? addDownloadToken(url, downloadToken.token)
         : url;
 }
