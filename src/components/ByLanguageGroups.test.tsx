@@ -59,12 +59,17 @@ it("a language without a group gets no row, and its bilingual books stay under t
 const lingala = language("ln", "Lingala");
 const kupsapiiny = language("kpz", "Kupsapiiny");
 
+const sameImages = { bookHashFromImages: "h1", pageCount: 8, edition: "" };
 // What the collection's Parse query finds, in the tests of useGetLanguagesWithTheseBooks.
 const booksFound = [
     book("Farm Animals", [english, lingala]),
     book("Our Father", [english, kupsapiiny]),
     book("English only", [english]),
     book("Lingala and Kupsapiiny", [lingala, kupsapiiny]),
+    // Two records of one book: the Lingala row shows only one of them, but the Lingala card's
+    // count, which comes from the query, includes both.
+    { ...book("Elongi", [lingala]), objectId: "Elongi 1", ...sameImages },
+    { ...book("Elongi", [lingala]), objectId: "Elongi 2", ...sameImages },
 ];
 
 vi.mock("../connection/LibraryQueryHooks", async (importOriginal) => ({
@@ -120,13 +125,13 @@ function renderForCollection(languagesWithoutGroups?: string[]) {
 it("a collection's languagesWithoutGroups get no group, and the page counts only the groups shown", () => {
     const { shown, reported } = renderForCollection(["en"]);
     expect(shown).toEqual(["kpz", "ln"]);
-    // "English only" is in no shown group, so it is not counted, and "Lingala and Kupsapiiny" is
-    // in two shown groups but counts once.
-    expect(reported).toEqual({ bookCount: 3, langCount: 2 });
+    // "English only" is in no shown group, so it is not counted. "Lingala and Kupsapiiny" is in two
+    // shown groups but counts once, and both records of "Elongi" count.
+    expect(reported).toEqual({ bookCount: 5, langCount: 2 });
 });
 
 it("a collection without languagesWithoutGroups shows and counts every language", () => {
     const { shown, reported } = renderForCollection(undefined);
     expect(shown).toEqual(["en", "kpz", "ln"]);
-    expect(reported).toEqual({ bookCount: 4, langCount: 3 });
+    expect(reported).toEqual({ bookCount: 6, langCount: 3 });
 });

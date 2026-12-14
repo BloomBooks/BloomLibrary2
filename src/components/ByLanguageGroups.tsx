@@ -132,14 +132,13 @@ export function useGetLanguagesWithTheseBooks(
             ),
         [languagesByBookCount, langTagToBooks, languagesWithoutGroups]
     );
-    // When some languages get no group, the page's count covers only the groups it shows. Otherwise
-    // it keeps the query's own count, which includes books that a group drops as near-duplicates
-    // of another, so that the count on existing pages stays as it was.
+    // When some languages get no group, the page's count covers only the languages it shows and
+    // the books found in them. Otherwise it is the query's own count, as before.
     const { bookCount: totalBookCount, langCount } =
         languagesWithoutGroups?.length && langTagToBooks.size
             ? countBooksAndLanguagesShown(
                   languagesWithTheseBooks,
-                  langTagToBooks
+                  searchResults.books
               )
             : {
                   bookCount: searchResults.totalMatchingRecords,
@@ -188,17 +187,21 @@ export function languagesWithGroups(
     return result;
 }
 
-// The number of languages in `shownLanguages` and the number of different books in their rows.
-// A book in the rows of two shown languages counts once.
+// The number of languages in `shownLanguages`, and the number of `books` in at least one of them
+// (a book with no language counts when the group of books with no language is shown). This counts
+// the query's records, as the query's own count and each language card's count do, so a book that a
+// row leaves out as a near-duplicate of another still counts.
 function countBooksAndLanguagesShown(
     shownLanguages: ILanguage[],
-    langTagToBooks: Map<string, IBasicBookInfo[]>
+    books: IBasicBookInfo[]
 ): { bookCount: number; langCount: number } {
-    const bookIds = new Set<string>();
-    shownLanguages.forEach((l) =>
-        langTagToBooks.get(l.isoCode)?.forEach((b) => bookIds.add(b.objectId))
-    );
-    return { bookCount: bookIds.size, langCount: shownLanguages.length };
+    const shownTags = new Set(shownLanguages.map((l) => l.isoCode));
+    const bookCount = books.filter((b) =>
+        b.languages?.length
+            ? b.languages.some((l) => shownTags.has(l.isoCode))
+            : shownTags.has(kTagForNoLanguage)
+    ).length;
+    return { bookCount, langCount: shownLanguages.length };
 }
 
 // Makes a row of books for each language that some book is in. A book goes in the row of each of its
