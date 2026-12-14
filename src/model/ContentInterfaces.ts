@@ -53,6 +53,9 @@ export interface ICollection {
     urlForBloomSourceBundle: string; // used for collections of shells where it is common for people to want to translate the whole set
     urlForAlphaTiles: string;
     filter?: IFilter; // contentful does give us undefined if this field is empty
+    // Language tags whose rows the by-language layout leaves out. In Contentful this is the
+    // "excludeLanguageRows" key of the filter JSON; see convertContentfulCollectionToICollection().
+    excludeLanguageRows?: string[];
     statisticsQuerySpec?: IStatisticsQuerySpec;
     iconForCardAndDefaultBanner?: IMedia;
     iconCredits?: string;
