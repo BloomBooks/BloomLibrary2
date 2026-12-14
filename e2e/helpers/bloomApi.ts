@@ -58,3 +58,72 @@ export async function letSiteAskBloomApiAboutPermissions(
         }
     );
 }
+
+/** What the API saw, in order, of a test's book downloads; see answerBookDownloads. */
+export type BookDownloadEvent =
+    | { kind: "session"; turnstileToken: string }
+    | { kind: "file" };
+
+/**
+ * From now on, the test answers the API's download-session endpoint (src/connection/DownloadSession.ts)
+ * with each of `sessionStatuses` in turn, the last repeating, and every book-file download from
+ * /v1/fs with an empty PDF attachment. Returns the list that it records both kinds of request in.
+ */
+export async function answerBookDownloads(
+    context: BrowserContext,
+    sessionStatuses: number[]
+): Promise<BookDownloadEvent[]> {
+    const events: BookDownloadEvent[] = [];
+    const corsHeaders = {
+        "Access-Control-Allow-Origin": new URL(kDevSiteBaseUrl).origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Headers": "content-type",
+        "Access-Control-Allow-Methods": "POST",
+    };
+    let sessionRequests = 0;
+    await context.route(
+        (url) =>
+            url.hostname === kApiHost &&
+            url.pathname === "/v1/download-session",
+        async (route) => {
+            const request = route.request();
+            if (request.method() === "OPTIONS") {
+                await route.fulfill({ status: 204, headers: corsHeaders });
+                return;
+            }
+            events.push({
+                kind: "session",
+                turnstileToken: request.postDataJSON().turnstileToken,
+            });
+            const status =
+                sessionStatuses[
+                    Math.min(sessionRequests++, sessionStatuses.length - 1)
+                ];
+            const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+            await route.fulfill({
+                status,
+                headers: corsHeaders,
+                contentType: "application/json",
+                body: JSON.stringify(status === 200 ? { expiresAt } : {}),
+            });
+        }
+    );
+    await context.route(
+        (url) =>
+            url.hostname === kApiHost &&
+            url.pathname.startsWith("/v1/fs/") &&
+            url.searchParams.get("download") === "1",
+        async (route) => {
+            events.push({ kind: "file" });
+            await route.fulfill({
+                status: 200,
+                headers: {
+                    "Content-Type": "application/pdf",
+                    "Content-Disposition": 'attachment; filename="book.pdf"',
+                },
+                body: "",
+            });
+        }
+    );
+    return events;
+}
