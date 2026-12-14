@@ -65,6 +65,15 @@ export function getArtifactUrl(
     return url || "";
 }
 
+// Whether getArtifactUrl gives a book file on /v1/fs. Read Online is a page of this site, and the
+// shellbook URL opens Bloom.
+export function isBookFileArtifact(artifactType: ArtifactType): boolean {
+    return (
+        artifactType !== ArtifactType.readOnline &&
+        artifactType !== ArtifactType.shellbook
+    );
+}
+
 // The URL a download link uses, or undefined when there is nothing to download (e.g. a name we
 // can't encode). It asks api.bloomlibrary.org to send the file as a download under its real name
 // (download=1), so the link's download attribute should be empty: a name there would be ignored

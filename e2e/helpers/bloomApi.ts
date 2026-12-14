@@ -59,15 +59,19 @@ export async function letSiteAskBloomApiAboutPermissions(
     );
 }
 
+/** The download token that answerBookDownloads' download-session grants (an opaque query string). */
+export const kStubDownloadToken = "acct=site&exp=4102444800&sig=e2e-stub";
+
 /** What the API saw, in order, of a test's book downloads; see answerBookDownloads. */
 export type BookDownloadEvent =
     | { kind: "session"; turnstileToken: string }
-    | { kind: "file" };
+    | { kind: "file"; url: string };
 
 /**
  * From now on, the test answers the API's download-session endpoint (src/connection/DownloadSession.ts)
- * with each of `sessionStatuses` in turn, the last repeating, and every book-file download from
- * /v1/fs with an empty PDF attachment. Returns the list that it records both kinds of request in.
+ * with each of `sessionStatuses` in turn, the last repeating (a 200 grants kStubDownloadToken), and
+ * every book-file download from /v1/fs with an empty PDF attachment. Returns the list that it
+ * records both kinds of request in.
  */
 export async function answerBookDownloads(
     context: BrowserContext,
@@ -76,7 +80,6 @@ export async function answerBookDownloads(
     const events: BookDownloadEvent[] = [];
     const corsHeaders = {
         "Access-Control-Allow-Origin": new URL(kDevSiteBaseUrl).origin,
-        "Access-Control-Allow-Credentials": "true",
         "Access-Control-Allow-Headers": "content-type",
         "Access-Control-Allow-Methods": "POST",
     };
@@ -104,7 +107,11 @@ export async function answerBookDownloads(
                 status,
                 headers: corsHeaders,
                 contentType: "application/json",
-                body: JSON.stringify(status === 200 ? { expiresAt } : {}),
+                body: JSON.stringify(
+                    status === 200
+                        ? { token: kStubDownloadToken, expiresAt }
+                        : {}
+                ),
             });
         }
     );
@@ -114,7 +121,7 @@ export async function answerBookDownloads(
             url.pathname.startsWith("/v1/fs/") &&
             url.searchParams.get("download") === "1",
         async (route) => {
-            events.push({ kind: "file" });
+            events.push({ kind: "file", url: route.request().url() });
             await route.fulfill({
                 status: 200,
                 headers: {

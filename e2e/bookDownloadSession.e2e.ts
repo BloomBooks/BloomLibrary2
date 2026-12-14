@@ -1,12 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { answerBookDownloads } from "./helpers/bloomApi";
+import { answerBookDownloads, kStubDownloadToken } from "./helpers/bloomApi";
 
-// Before a book file downloads from api.bloomlibrary.org/v1/fs, the site gets a download cookie:
-// it runs Cloudflare Turnstile and POSTs the token to /v1/download-session (BL-17460;
-// src/connection/DownloadSession.ts). These tests click the book page's PDF button and check that
-// the session request comes first, that a second download reuses the session, and that a rejected
-// token stops the download until the user retries.
+// Before a book file downloads from api.bloomlibrary.org/v1/fs, the site gets a download token: it
+// runs Cloudflare Turnstile and POSTs the Turnstile token to /v1/download-session, then adds the
+// download token it gets back to the file's URL (BL-17460; src/connection/DownloadSession.ts).
+// These tests click the book page's PDF button and check that the session request comes first and
+// the file is asked for with the token, that a second download reuses the session, and that a
+// rejected Turnstile token stops the download until the user retries.
 //
 // Turnstile is the real one: off bloomlibrary.org the site uses Cloudflare's always-passes test
 // site key, whose token is XXXX.DUMMY.TOKEN.XXXX. The test answers the download-session endpoint
@@ -38,6 +39,11 @@ test("a book download gets a download session first, and the next download reuse
         kind: "session",
         turnstileToken: kDummyTurnstileToken,
     });
+    const fileUrl = new URL((events[1] as { url: string }).url);
+    // The file's own parameters stay, and the token comes after them.
+    expect(fileUrl.searchParams.get("download")).toBe("1");
+    expect(fileUrl.searchParams.get("v")).toBeTruthy();
+    expect(fileUrl.search.endsWith(`&${kStubDownloadToken}`)).toBe(true);
 
     await pdfButton.click();
     await expect

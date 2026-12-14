@@ -10,8 +10,11 @@ import {
     getArtifactVisibilitySettings,
     getArtifactTypeFromKey,
     ArtifactType,
+    isBookFileArtifact,
 } from "../ArtifactHelper";
 import { Book } from "../../../model/Book";
+import { useDownloadToken } from "../BookDownload";
+import { addDownloadToken } from "../../../connection/DownloadSession";
 
 // A set of controls by which the user can hide or show the artifacts for a book
 // which the harvester produced.
@@ -23,6 +26,8 @@ export const HarvesterArtifactUserControl: React.FunctionComponent<{
     onChange?: () => {};
 }> = (props) => {
     const book = props.book;
+    // Only a harvested book shows its file links, so only then is a token worth getting.
+    const downloadToken = useDownloadToken(book?.harvestState === "Done");
     if (!book) return <React.Fragment></React.Fragment>;
     if (!book.harvestState || book.harvestState !== "Done")
         return (
@@ -115,7 +120,11 @@ export const HarvesterArtifactUserControl: React.FunctionComponent<{
                                         artifactType
                                     )!
                                 }
-                                url={getArtifactUrl(book, artifactType)}
+                                url={getPanelUrl(
+                                    book,
+                                    artifactType,
+                                    downloadToken
+                                )}
                                 onChange={(showSetting) =>
                                     handleChange(artifactType, showSetting)
                                 }
@@ -169,3 +178,16 @@ export const StandAloneHarvesterArtifactUserControl: React.FunctionComponent<{
 //         shellbook: new ArtifactVisibilitySettings()
 //     };
 // }
+
+// A book file's link carries the download token once the panel has one.
+export function getPanelUrl(
+    book: Book,
+    artifactType: ArtifactType,
+    downloadToken: string | undefined
+): string {
+    const url = getArtifactUrl(book, artifactType);
+    // getArtifactUrl gives "" when there is no file (e.g. no PDF name); that stays "".
+    return url && isBookFileArtifact(artifactType) && downloadToken
+        ? addDownloadToken(url, downloadToken)
+        : url;
+}

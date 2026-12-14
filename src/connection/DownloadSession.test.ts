@@ -1,4 +1,5 @@
 import {
+    addDownloadToken,
     createDownloadSessionManager,
     DownloadSessionRejectedError,
     IDownloadSessionDeps,
@@ -15,6 +16,13 @@ function jsonResponse(status: number, body: unknown): Response {
         status,
         headers: { "Content-Type": "application/json" },
     });
+}
+
+const kToken = "acct=site&exp=1765717200&sig=abc";
+
+// download-session's answer when it grants a token.
+function granted(expiresAt: unknown, token: string = kToken): Response {
+    return jsonResponse(200, { token, expiresAt });
 }
 
 function setup(responses: Array<() => Promise<Response>>) {
@@ -37,12 +45,11 @@ function setup(responses: Array<() => Promise<Response>>) {
 }
 
 describe("download session", () => {
-    it("gets a session with a Turnstile token when there is none", async () => {
+    it("gets a download token with a Turnstile token when there is none", async () => {
         const { manager, getToken, post } = setup([
-            () =>
-                Promise.resolve(jsonResponse(200, { expiresAt: anHourLater })),
+            () => Promise.resolve(granted(anHourLater)),
         ]);
-        await manager.ensure();
+        expect(await manager.ensure()).toBe(kToken);
         expect(getToken).toHaveBeenCalledTimes(1);
         expect(JSON.parse(post.mock.calls[0][0])).toEqual({
             turnstileToken: "XXXX.DUMMY.TOKEN.XXXX",
@@ -52,33 +59,30 @@ describe("download session", () => {
 
     it("reuses an unexpired session without asking again", async () => {
         const { manager, getToken, post, setNow } = setup([
-            () =>
-                Promise.resolve(jsonResponse(200, { expiresAt: anHourLater })),
+            () => Promise.resolve(granted(anHourLater)),
         ]);
         await manager.ensure();
         setNow(start + 30 * 60 * 1000);
-        await manager.ensure();
+        expect(await manager.ensure()).toBe(kToken);
         expect(getToken).toHaveBeenCalledTimes(1);
         expect(post).toHaveBeenCalledTimes(1);
     });
 
     it("gets a new session once the old one is within the margin of expiring", async () => {
         const { manager, post, setNow } = setup([
-            () =>
-                Promise.resolve(jsonResponse(200, { expiresAt: anHourLater })),
+            () => Promise.resolve(granted(anHourLater)),
             () =>
                 Promise.resolve(
-                    jsonResponse(200, {
-                        expiresAt: new Date(
-                            start + 2 * 60 * 60 * 1000
-                        ).toISOString(),
-                    })
+                    granted(
+                        new Date(start + 2 * 60 * 60 * 1000).toISOString(),
+                        "acct=site&exp=2&sig=def"
+                    )
                 ),
         ]);
         await manager.ensure();
         setNow(Date.parse(anHourLater) - kExpiryMarginMs + 1);
         expect(manager.hasFreshSession()).toBe(false);
-        await manager.ensure();
+        expect(await manager.ensure()).toBe("acct=site&exp=2&sig=def");
         expect(post).toHaveBeenCalledTimes(2);
         expect(manager.hasFreshSession()).toBe(true);
     });
@@ -88,14 +92,13 @@ describe("download session", () => {
             () =>
                 Promise.resolve(
                     // The server's clock is a day ahead of this device's.
-                    jsonResponse(200, {
-                        expiresAt: new Date(
+                    granted(
+                        new Date(
                             Date.parse(anHourLater) + 24 * 60 * 60 * 1000
-                        ).toISOString(),
-                    })
+                        ).toISOString()
+                    )
                 ),
-            () =>
-                Promise.resolve(jsonResponse(200, { expiresAt: anHourLater })),
+            () => Promise.resolve(granted(anHourLater)),
         ]);
         await manager.ensure();
         setNow(start + kMaxSessionMs - kExpiryMarginMs + 1);
@@ -118,8 +121,7 @@ describe("download session", () => {
         const { manager, post } = setup([
             () => Promise.resolve(jsonResponse(500, {})),
             () => Promise.reject(new TypeError("Failed to fetch")),
-            () =>
-                Promise.resolve(jsonResponse(200, { expiresAt: anHourLater })),
+            () => Promise.resolve(granted(anHourLater)),
         ]);
         const first = manager.ensure();
         await expect(first).rejects.toThrow(/500/);
@@ -155,8 +157,8 @@ describe("download session", () => {
             manager.ensure(),
         ];
         await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-        answer(jsonResponse(200, { expiresAt: anHourLater }));
-        await Promise.all(downloads);
+        answer(granted(anHourLater));
+        expect(await Promise.all(downloads)).toEqual([kToken, kToken, kToken]);
         expect(getToken).toHaveBeenCalledTimes(1);
         expect(post).toHaveBeenCalledTimes(1);
     });
@@ -166,10 +168,7 @@ describe("download session", () => {
         try {
             const { manager, post } = setup([
                 () => new Promise<Response>(() => {}),
-                () =>
-                    Promise.resolve(
-                        jsonResponse(200, { expiresAt: anHourLater })
-                    ),
+                () => Promise.resolve(granted(anHourLater)),
             ]);
             const stalled = manager.ensure();
             const outcome = expect(stalled).rejects.toThrow(/took over/);
@@ -195,14 +194,43 @@ describe("download session", () => {
         expect(post).toHaveBeenCalledTimes(1);
     });
 
-    it("asks again next time when the answer has no usable expiresAt", async () => {
+    it("uses a token whose answer has no usable expiresAt once, and asks again next time", async () => {
         const { manager, post } = setup([
-            () => Promise.resolve(jsonResponse(200, {})),
-            () => Promise.resolve(jsonResponse(200, { expiresAt: "soon" })),
+            () => Promise.resolve(granted(undefined)),
+            () => Promise.resolve(granted("soon")),
         ]);
-        await manager.ensure();
+        expect(await manager.ensure()).toBe(kToken);
         expect(manager.hasFreshSession()).toBe(false);
-        await manager.ensure();
+        expect(await manager.ensure()).toBe(kToken);
         expect(post).toHaveBeenCalledTimes(2);
+    });
+
+    it("fails, keeping no session, when a 200 answer has no token", async () => {
+        const { manager } = setup([
+            () =>
+                Promise.resolve(jsonResponse(200, { expiresAt: anHourLater })),
+        ]);
+        await expect(manager.ensure()).rejects.toThrow(/without a token/);
+        expect(manager.hasFreshSession()).toBe(false);
+    });
+});
+
+describe("addDownloadToken", () => {
+    const fs = "https://api.bloomlibrary.org/v1/fs/harvest/abc/Book.bloompub";
+    it("keeps the URL's own parameters and adds the token after them", () => {
+        expect(
+            addDownloadToken(`${fs}?v=1700000000000&download=1`, kToken)
+        ).toBe(`${fs}?v=1700000000000&download=1&${kToken}`);
+    });
+    it("starts the query when the URL has none", () => {
+        expect(addDownloadToken(fs, kToken)).toBe(`${fs}?${kToken}`);
+    });
+    it("treats a token given with a leading ? or & as the same query string", () => {
+        expect(addDownloadToken(`${fs}?download=1`, `?${kToken}`)).toBe(
+            `${fs}?download=1&${kToken}`
+        );
+        expect(addDownloadToken(`${fs}?download=1`, `&${kToken}`)).toBe(
+            `${fs}?download=1&${kToken}`
+        );
     });
 });

@@ -1,10 +1,12 @@
-// api.bloomlibrary.org serves a book file (/v1/fs, see FsUrl.ts) to a browser only when the request
-// carries its download cookie: a signed, HttpOnly cookie on .bloomlibrary.org that lasts about an
-// hour. The site gets one by proving with Cloudflare Turnstile that it is a real browser:
-//   POST {api}/download-session  {"turnstileToken": "..."}  (credentials: include)
-//   200 {"expiresAt": "<ISO time>"} plus Set-Cookie, or 403 when the token is rejected.
-// The site can't read an HttpOnly cookie, so it keeps expiresAt to know when to get a new one.
-// Download links keep their URLs: the browser sends the cookie when it follows them.
+// api.bloomlibrary.org serves a book file (/v1/fs, see FsUrl.ts) only to a request that carries a
+// download token in its query string. The site gets one by proving with Cloudflare Turnstile that
+// it is a real browser:
+//   POST {api}/download-session  {"turnstileToken": "..."}
+//   200 {"token": "<query string, e.g. acct=site&exp=...&sig=...>", "expiresAt": "<ISO time>"},
+//   or 403 when the Turnstile token is rejected.
+// The token goes in the download URL itself (see addDownloadToken), not in a cookie, so it also
+// reaches downloads that leave the browser: Bloom Reader's and Story Producer's in-app downloads
+// (Android's DownloadManager) and downloads from an embedded library in another site's iframe.
 
 import { getBloomApiUrl } from "./ApiConnection";
 import { getTurnstileToken } from "./Turnstile";
@@ -12,9 +14,9 @@ import { getTurnstileToken } from "./Turnstile";
 // A session this close to expiring is renewed first, so it can't expire while a download starts.
 export const kExpiryMarginMs = 60 * 1000;
 
-// The cookie lasts about an hour. A device whose clock is behind the server's would otherwise see
-// an expiresAt far in the future and keep using an expired cookie, so we never count on a session
-// for longer than this after it was granted.
+// A token lasts about an hour. A device whose clock is behind the server's would otherwise see an
+// expiresAt far in the future and keep using an expired token, so we never count on a session for
+// longer than this after it was granted.
 export const kMaxSessionMs = 60 * 60 * 1000;
 
 // How long the download-session request (its answer and body) may take before it counts as failed,
@@ -37,50 +39,61 @@ export interface IDownloadSessionDeps {
 }
 
 export interface IDownloadSessionManager {
-    // Resolves once the browser has an unexpired download cookie, getting one if needed.
-    // Downloads that start while a request is under way share it.
-    ensure(): Promise<void>;
+    // Resolves with an unexpired download token, getting one if needed. Downloads that start while
+    // a request is under way share it.
+    ensure(): Promise<string>;
     hasFreshSession(): boolean;
 }
 
 export function createDownloadSessionManager(
     deps: IDownloadSessionDeps
 ): IDownloadSessionManager {
-    // When the session expires, by this device's clock.
-    let expiresAtMs: number | undefined;
-    let pending: Promise<void> | undefined;
+    // The current token and when it expires, by this device's clock.
+    let session: { token: string; expiresAtMs: number } | undefined;
+    let pending: Promise<string> | undefined;
 
     const hasFreshSession = () =>
-        expiresAtMs !== undefined && expiresAtMs - kExpiryMarginMs > deps.now();
+        session !== undefined &&
+        session.expiresAtMs - kExpiryMarginMs > deps.now();
 
-    async function requestSession(): Promise<void> {
-        const token = await deps.getToken();
+    async function requestSession(): Promise<string> {
+        const turnstileToken = await deps.getToken();
         // Turnstile has its own time limits, and may be waiting for the user; only the request to
         // the API is timed here.
-        await withTimeout(postToken(token), kSessionRequestTimeoutMs);
+        return withTimeout(
+            postTurnstileToken(turnstileToken),
+            kSessionRequestTimeoutMs
+        );
     }
 
-    async function postToken(token: string): Promise<void> {
-        const response = await deps.post(
-            JSON.stringify({ turnstileToken: token })
-        );
+    async function postTurnstileToken(turnstileToken: string): Promise<string> {
+        const response = await deps.post(JSON.stringify({ turnstileToken }));
         if (response.status === 403) throw new DownloadSessionRejectedError();
         if (!response.ok)
             throw new Error(
                 `download-session answered ${response.status} ${response.statusText}`
             );
         const body = await response.json();
-        const serverExpiry = Date.parse(body?.expiresAt);
-        // Without a usable expiresAt the cookie may still be set, but we can't tell when it
-        // expires, so the next download asks again.
-        const grantedAt = deps.now();
-        expiresAtMs = isNaN(serverExpiry)
+        const token = body?.token;
+        if (typeof token !== "string" || !token)
+            throw new Error("download-session answered without a token");
+        const serverExpiry = Date.parse(body.expiresAt);
+        // Without a usable expiresAt the token still serves this download, but we can't tell when
+        // it expires, so the next download asks again.
+        session = isNaN(serverExpiry)
             ? undefined
-            : Math.min(serverExpiry, grantedAt + kMaxSessionMs);
+            : {
+                  token,
+                  expiresAtMs: Math.min(
+                      serverExpiry,
+                      deps.now() + kMaxSessionMs
+                  ),
+              };
+        return token;
     }
 
-    function ensure(): Promise<void> {
-        if (hasFreshSession()) return Promise.resolve();
+    function ensure(): Promise<string> {
+        if (session && hasFreshSession()) return Promise.resolve(session.token);
         if (!pending) {
             pending = requestSession().finally(() => {
                 pending = undefined;
@@ -90,6 +103,19 @@ export function createDownloadSessionManager(
     }
 
     return { ensure, hasFreshSession };
+}
+
+// Adds a download token (an opaque query string, as download-session gives it) to a /v1/fs URL,
+// keeping the URL's own parameters (v=, download=1, ...).
+export function addDownloadToken(url: string, token: string): string {
+    const query = token.replace(/^[?&]+/, "");
+    if (!query) return url;
+    const separator = !url.includes("?")
+        ? "?"
+        : url.endsWith("?") || url.endsWith("&")
+        ? ""
+        : "&";
+    return `${url}${separator}${query}`;
 }
 
 // Not AbortController: Chrome 64, which the site supports, doesn't have it.
@@ -117,7 +143,6 @@ const downloadSession = createDownloadSessionManager({
     post: (body) =>
         fetch(`${getBloomApiUrl()}/download-session`, {
             method: "POST",
-            credentials: "include",
             headers: { "Content-Type": "application/json" },
             body,
         }),

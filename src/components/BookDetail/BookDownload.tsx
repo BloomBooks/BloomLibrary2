@@ -1,27 +1,29 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { IntlShape, useIntl } from "react-intl";
 import {
+    addDownloadToken,
     DownloadSessionRejectedError,
     ensureDownloadSession,
 } from "../../connection/DownloadSession";
 
 // Starts the download of a book file from api.bloomlibrary.org/v1/fs (a URL from
-// getArtifactDownloadUrl), first getting the download cookie that the API asks for if the browser
-// has none (see DownloadSession.ts). Every button or link that downloads a book file uses this,
-// directly or through BookDownloadLink.
+// getArtifactDownloadUrl), with the download token that the API asks for added to the URL (see
+// DownloadSession.ts). Every button or link that downloads a book file uses this, directly or
+// through BookDownloadLink.
 //
 // If the API rejects the browser (403), the user is told and may try again; if they don't, nothing
 // downloads. Any other failure (Turnstile can't load, the network or the API fails) starts the
-// download anyway: the API decides whether to serve it, and a problem on our side shouldn't block a
-// download that the API might allow.
+// download anyway, without a token: the API decides whether to serve it, and a problem on our side
+// shouldn't block a download that the API might allow.
 // Resolves true once the download has started, or false if the user gave up.
 export async function downloadBookFile(
     url: string,
     l10n: IntlShape,
-    ensureSession: () => Promise<void> = ensureDownloadSession
+    ensureSession: () => Promise<string> = ensureDownloadSession
 ): Promise<boolean> {
+    let downloadUrl = url;
     try {
-        await ensureSession();
+        downloadUrl = addDownloadToken(url, await ensureSession());
     } catch (error) {
         if (error instanceof DownloadSessionRejectedError) {
             const retry = window.confirm(
@@ -37,13 +39,13 @@ export async function downloadBookFile(
         console.warn("Could not get a download session", error);
     }
     // Empty download attribute: the server names the file.
-    followUrl(url, "");
+    followUrl(downloadUrl, "");
     return true;
 }
 
 // A link that downloads a book file. It keeps its href so it still looks and behaves like a link
-// (e.g. "copy link address"), but a click goes through downloadBookFile so the cookie is in place
-// first. The empty download attribute keeps the browser from first navigating the whole SPA to
+// (e.g. "copy link address"), but a click goes through downloadBookFile so the download carries a
+// token. The empty download attribute keeps the browser from first navigating the whole SPA to
 // the URL; the server names the file.
 export const BookDownloadLink: React.FunctionComponent<{
     url: string;
@@ -68,6 +70,31 @@ export const BookDownloadLink: React.FunctionComponent<{
         </a>
     );
 };
+
+// A download token for links that a user opens without going through downloadBookFile (the staff
+// formats panel opens files in a new tab, where waiting for a token after the click would trip
+// popup blockers). It is fetched when the component that uses it mounts, if enabled, so mount it
+// only when it is shown; until the token arrives, or if it can't be had, this is undefined.
+export function useDownloadToken(
+    enabled: boolean,
+    ensureSession: () => Promise<string> = ensureDownloadSession
+): string | undefined {
+    const [token, setToken] = useState<string | undefined>();
+    useEffect(() => {
+        if (!enabled) return;
+        let mounted = true;
+        ensureSession().then(
+            (t) => {
+                if (mounted) setToken(t);
+            },
+            (error) => console.warn("Could not get a download token", error)
+        );
+        return () => {
+            mounted = false;
+        };
+    }, [enabled, ensureSession]);
+    return token;
+}
 
 // There ought to be an easier way of doing this, but I can't find it.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/download

@@ -13,12 +13,16 @@ vi.mock("../../connection/DownloadSession", async (importOriginal) => ({
     ...(await importOriginal<
         typeof import("../../connection/DownloadSession")
     >()),
-    ensureDownloadSession: vi.fn(() => Promise.resolve()),
+    ensureDownloadSession: vi.fn(() => Promise.resolve(kToken)),
 }));
+
+const kToken = "acct=site&exp=1765717200&sig=abc";
 
 const l10n = createIntl({ locale: "en", messages: {} });
 const url =
     "https://api.bloomlibrary.org/v1/fs/harvest/abc/Book.bloompub?download=1";
+// The URL the browser follows once the session has given a token.
+const urlWithToken = `${url}&${kToken}`;
 
 // Records the links that downloadBookFile clicks, instead of letting jsdom follow them.
 function watchDownloads(): string[] {
@@ -37,25 +41,25 @@ describe("downloadBookFile", () => {
     });
     afterEach(() => vi.restoreAllMocks());
 
-    it("downloads once the session is in place", async () => {
+    it("downloads with the session's token added to the URL", async () => {
         const clicked = watchDownloads();
-        const ensure = vi.fn(() => Promise.resolve());
+        const ensure = vi.fn(() => Promise.resolve(kToken));
         expect(await downloadBookFile(url, l10n, ensure)).toBe(true);
         expect(ensure).toHaveBeenCalledTimes(1);
-        expect(clicked).toEqual([url]);
+        expect(clicked).toEqual([urlWithToken]);
     });
 
     it("offers a retry when the API rejects the browser, and downloads after it succeeds", async () => {
         const clicked = watchDownloads();
         const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
         const ensure = vi
-            .fn<() => Promise<void>>()
+            .fn<() => Promise<string>>()
             .mockRejectedValueOnce(new DownloadSessionRejectedError())
-            .mockResolvedValueOnce(undefined);
+            .mockResolvedValueOnce(kToken);
         expect(await downloadBookFile(url, l10n, ensure)).toBe(true);
         expect(confirm).toHaveBeenCalledTimes(1);
         expect(ensure).toHaveBeenCalledTimes(2);
-        expect(clicked).toEqual([url]);
+        expect(clicked).toEqual([urlWithToken]);
     });
 
     it("downloads nothing when the user declines to retry", async () => {
@@ -68,7 +72,7 @@ describe("downloadBookFile", () => {
         expect(clicked).toEqual([]);
     });
 
-    it("still downloads when the session can't be had for another reason", async () => {
+    it("still downloads, without a token, when the session can't be had for another reason", async () => {
         const clicked = watchDownloads();
         const confirm = vi.spyOn(window, "confirm");
         const ensure = vi.fn(() =>
@@ -88,8 +92,8 @@ describe("BookDownloadLink", () => {
         let release: () => void = () => {};
         vi.mocked(ensureDownloadSession).mockImplementationOnce(
             () =>
-                new Promise<void>((resolve) => {
-                    release = resolve;
+                new Promise<string>((resolve) => {
+                    release = () => resolve(kToken);
                 })
         );
         const container = document.createElement("div");
@@ -121,7 +125,7 @@ describe("BookDownloadLink", () => {
         expect(clicked).toEqual([]);
         expect(onDownloadStarted).not.toHaveBeenCalled();
         release();
-        await vi.waitFor(() => expect(clicked).toEqual([url]));
+        await vi.waitFor(() => expect(clicked).toEqual([urlWithToken]));
         await vi.waitFor(() =>
             expect(onDownloadStarted).toHaveBeenCalledTimes(1)
         );
