@@ -75,6 +75,7 @@ export const CollectionLayout: React.FunctionComponent<{
                     <ByLanguageGroups
                         titlePrefix=""
                         collection={props.collection}
+                        excludeLanguages={props.collection.excludeLanguageRows}
                         reportBooksAndLanguages={booksAndLanguagesCallback}
                     />
                 );
