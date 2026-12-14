@@ -6,6 +6,18 @@ do: search, open a book, sign in, use the grid. They are where Bloom Library's m
 
 ## What they run against
 
+A test runs the site against one of two things:
+
+- **dev.bloomlibrary.org's servers**, as described below. Use them when the test is about what the
+  real services do: which books a Parse query finds, signing in, saving a change, the harvester's
+  files.
+- **The fake library** (see "The fake library" below), which answers every request to Parse,
+  Contentful and S3 from data that the test declares. Use it when the test is about what a page
+  does with the data, such as how a collection with a given layout and settings shows its books.
+  Such a test needs no password, and no network beyond the local dev server.
+
+### dev.bloomlibrary.org
+
 The tests run the site in Vite's dev server (port 5175) and open it as `http://dev.localhost:5175`.
 The site picks its database from its hostname (`getDataSourceForHostname` in
 `src/connection/DataSource.ts`): a hostname that starts with `dev` uses dev.bloomlibrary.org's parse
@@ -68,6 +80,62 @@ as if the user had none. A test that needs the API's answer about a book's permi
 `letSiteAskBloomApiAboutPermissions(context)` in `helpers/bloomApi.ts`, which sends that question
 to the API from the test's own process and hands the API's real answer to the page.
 
+## The fake library
+
+A test that asks for the `fakeLibrary` fixture runs the site with no real server behind it. The
+test declares the collections, books and languages that the library holds, with the builders in
+`fakeLibrary/data.ts`, and the fixture answers every request that the browser makes to Parse,
+Contentful and the books' files on S3 from that data, using Playwright's routing. The site's code
+does not change and cannot tell the difference.
+
+```ts
+test("...", async ({ page, fakeLibrary }) => {
+    const english = fakeLanguage("en", "English");
+    fakeLibrary.add({
+        collections: [
+            fakeCollection({
+                urlKey: "my-test-collection",
+                layout: "by-language",
+                filter: { tag: "bookshelf:my-test-collection" },
+            }),
+        ],
+        books: [
+            fakeBook({
+                title: "Cat",
+                languages: [english],
+                tags: ["bookshelf:my-test-collection"],
+            }),
+        ],
+    });
+    await openCollectionPage(page, "my-test-collection");
+    ...
+});
+```
+
+- **The builders fill in what the test does not care about.** `fakeBook` makes a harvested book in
+  circulation, with its own image hash, eight pages, and a `createdAt` one minute after the book
+  made before it (so the last book made is the newest). The language table holds the languages
+  that the books are in, and gives each the number of books in it unless the test gave
+  `fakeLanguage` a `usageCount`. The tag table holds every tag of every book, as the real one does.
+- **Contentful's answers have Contentful's own format**, copied from real answers: the entries,
+  with the entries and assets that they link to in `includes`. Every fake space also holds the
+  collection layouts and the default banners. (`fakeLibrary/contentfulQuery.ts`)
+- **Parse's queries are run, not canned.** The fake applies each query's `where` (and `count`,
+  `limit`, `skip`, `order`, `include`, `keys`) to the declared records, so a page's book query, its
+  count query and the language list agree, whatever the page asks. It supports the operators that
+  the site sends; a query with another one fails the test and names it, and that is the place to
+  add it. `fakeLibrary/parseQuery.test.ts` tests it. (`fakeLibrary/parseQuery.ts`)
+- **A request that the fake cannot answer fails the test**, which lists its URL and the reason: an
+  unknown Parse class or operator, a Contentful query parameter, a book file other than a
+  thumbnail, any write, and any request to another server. So a page that starts depending on
+  something new is noticed, rather than becoming flaky. Requests for analytics, error reporting
+  and web fonts are blocked without failing the test.
+- **The fake never reads or writes the real servers.** In particular, nothing a test declares
+  reaches production's or dev's Contentful or Parse.
+
+To find out what a page asks for before testing it on the fake library, record its requests
+against dev (Playwright's `page.on("requestfinished")`), and give the fake whatever it lacks.
+
 ## Running them
 
 ```sh
@@ -113,17 +181,79 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 1. Name the file `<what it checks>.e2e.ts` in this folder. (`.e2e.ts`, not `.spec.ts` or
    `.test.ts`, which Vitest would try to run.)
 2. Import `test` and `expect` from `./fixtures`, never from `@playwright/test`, so that the guard
-   against production runs for your test.
+   against production runs for your test, and so that it can ask for `fakeLibrary` or `devBooks`.
+   Decide which it runs against (see "What they run against").
 3. For a manual test case, put the case's number, title and Notion link in a comment at the top, and
    check each of its "Verify" lines.
-4. Go through the site as a person does (clicks, typing) for the steps, and check the result from
-   what the page shows. Where what it should show depends on dev's data, work it out from the data
+4. Go through the site as a person does (clicks, typing) for the steps, through the helpers (see
+   "Every step is a helper call"), and check the result from what the page shows. Where what it should show depends on dev's data, work it out from the data
    that the server sent (`withGridQuery` in `helpers/grid.ts` gives a grid's page of books).
 5. Do not wait for a fixed time. Wait for what the page will show (`expect(...).toBeVisible()`,
    `expect.poll(...)`) or for the response that brings it (`page.waitForResponse`).
 6. Before you are done, break the code that your test checks (one line, by hand) and see the test
    fail with a message that says what went wrong. Then put the code back.
 7. Run it at least three times in a row: `pnpm test:e2e <file> --repeat-each 3`.
+
+## Every step is a helper call
+
+This suite will grow to many tests. It stays maintainable only if the knowledge of how to do each
+thing on Bloom Library's pages lives in exactly one place. A test says what happens; the helpers in
+`helpers/` say how.
+
+A test spells out nothing that is not the behavior it measures. If a test has to open a language's
+card on the way to what it checks, it calls `openCollectionCard(...)`; it does not find the card,
+click it and wait for the next page. When the page changes how that works, one helper changes, and
+every test that opens a card keeps working. The same holds for the step that is under test.
+
+### When you write a test
+
+1. **Look for the helper before you write a step.** There is one module per kind of page (see the
+   Helpers table below). Read the header comment of the module for your page, then search the
+   folder for the concept.
+2. **If a helper nearly fits, extend it.** Add a parameter or an option. Do not copy the helper
+   into your test and change one line.
+3. **If no helper exists, write one in `helpers/`, in the same PR.** Put it in the module for its
+   page, or start a module when the page is new. Do this even when yours is the only test that
+   needs it today.
+4. **Selectors, API paths and the site's quirks live only in helpers.** A test contains no CSS
+   selector, no address of a server's API, and no retry loop of its own. To read the page's state
+   for an assertion, call a reading helper such as `getBookRows`, and assert on it with
+   `expect.poll`, since the page fills in as its queries come back.
+5. **A sequence that appears twice is a helper.** Two tests, or two places in one test, that do
+   the same three lines get one function. This includes sequences that only build a start state.
+6. **A repeated expected value gets a name.** When the same literal appears more than twice in a
+   file, make it a constant or a small builder at the top of the file.
+7. **A function in a test file is fine only for that file's own knowledge**, such as the shape of
+   the one collection the file builds. The moment it encodes how to drive the site, it moves to
+   `helpers/`.
+
+### What a helper must do
+
+- **Named for the user's intent, in the words the page uses.** `openCollectionCard`,
+  `getBookRows`; not `clickThirdLink`.
+- **Takes `page` first, then what varies.** Nothing test-specific inside: no book titles, no
+  language lists, no counts baked in.
+- **Waits for its own result before it returns.** `openCollectionCard` returns when the card's
+  page shows its collection. A caller never adds a wait after a helper call.
+- **Fails with a message that names what the page offered instead.** When the card asked for is
+  not there, the error lists the cards that are.
+- **Carries a doc comment** that says which user action it stands for, and names any quirk it
+  absorbs.
+- **Never sleeps for a fixed time.**
+
+### Layers
+
+Dependencies point down only:
+
+1. **Fixtures and the fake library**: `fixtures.ts`, `devSite.ts`, `fakeLibrary/`. They set up
+   what a test runs against.
+2. **One module per kind of page** in `helpers/`, such as `collectionPage.ts` and `grid.ts`.
+3. **Tests**, which call helpers and builders, and nothing lower.
+
+### When you change a helper, or a page that a helper drives
+
+Search the tests for the helper's name and run every test that calls it before you open the PR.
+When you change markup that a helper reads, update the helper in the same PR.
 
 ## Helpers
 
@@ -132,8 +262,10 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 | `devSite.ts` | The suite's address (`dev.localhost:5175`), and each data source's parse server. |
 | `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books, and the `devBooks` fixture: `make(state, owner?)`, which writes a book on dev in that state, owned by `tester` or the account named, and deletes it after the test, and `findHarvestedBookWithPdf()`. |
 | `helpers/account.ts` | `signInAs(page, account)`, which signs in as one of the test accounts through the user menu and FirebaseUI's email form, and skips the test when its password is not set; `signInAsTestAccount(page)` for `tester`; `kCollectionEditorBookshelf`. |
+| `fakeLibrary/` | The fake library (see "The fake library" above): `data.ts`, its builders `fakeLanguage`, `fakeBook`, `fakeCollection`; `fakeLibrary.ts`, which answers the browser's requests; `parseQuery.ts` and `contentfulQuery.ts`, which run a query on the declared data. `fixtures.ts` gives it to a test as `fakeLibrary`. |
 | `helpers/bloomApi.ts` | `letSiteAskBloomApiAboutPermissions(context)`, which lets the page get the Bloom API's answer about a book's permissions. |
 | `helpers/book.ts` | `findFirstSearchResult(page, text)`, a book's id; `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
+| `helpers/collectionPage.ts` | A collection's page: `openCollectionPage(page, urlKey)`; `getBookRows(page)`, each row's heading and book titles; `getAllBookTitles(page)`; `getBooksAndLanguagesCount(page)`, the banner's "N books in M languages"; `getCollectionCards(page)`, each card's label and book count (a by-language-cards page's languages); `openCollectionCard(page, label)`. |
 | `helpers/devBooks.ts` | What `devBooks` uses: signing in to dev's parse server as the test account, and writing, finding and deleting books there. |
 | `helpers/harvestedFiles.ts` | `testBookBaseUrl(bookInstanceId)`, a `baseUrl` that names an empty folder; `serveTestBook(context, book)`, which answers the browser's requests for that book's harvested files from a book in `testBooks/`; `kTestBookShow`, the `show` field of such a book. |
 | `helpers/grid.ts` | `withGridQuery(page, action)`, which returns the page of books that the grid's next query brought; `giveNextGridPageTags(page, tags)`, which gives the first books of that page those tags; `getColumnValues(page, heading)`, each row's book id and its cell in that column; `chooseColumnFilter(page, heading, choice)`; `getMatchingBooksCount(page)`; `expectColumnShown(page, heading)`. |
@@ -150,3 +282,4 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 | `readViewLinks.e2e.ts` | 832, Navigation Buttons and Hyperlinks: its Bloom Library sections (Harvester, Reharvest an Older Book) |
 | `googleTranslate.e2e.ts` | 694, BL-15339 - Google Translate on blorg: the site with its text nodes replaced as Google Translate replaces them (Chrome's own translation stays for a person) |
 | `staffControlsTags.e2e.ts` | 695, BL-15324 - Staff Controls tag save |
+| `byLanguageGroups.e2e.ts` | none: a collection's by-language rows and by-language cards, on the fake library (BL-17487) |
