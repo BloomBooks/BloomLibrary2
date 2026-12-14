@@ -65,6 +65,8 @@ export function runParseQuery(
 
     const records = db[className] ?? [];
     const where = params.where ?? {};
+    // Checked before any record is matched, since matching may never reach a condition.
+    checkWhere(where);
     let matches = records.filter((r) => matchesWhere(db, r, where));
     const count = matches.length;
 
@@ -176,10 +178,6 @@ function matchesWhere(
             return list<Record<string, unknown>>(key, condition).every((w) =>
                 matchesWhere(db, record, w)
             );
-        if (key.startsWith("$"))
-            throw new ParseQueryError(
-                `The fake Parse server does not support the operator "${key}" at the top of a where clause.`
-            );
         return matchesField(db, record[key], condition, key);
     });
 }
@@ -192,55 +190,125 @@ function matchesField(
     field: string
 ): boolean {
     if (!isOperatorObject(condition)) return equalsOrContains(value, condition);
-    return Object.entries(condition).every(([operator, operand]) => {
-        switch (operator) {
-            case "$eq":
-                return equalsOrContains(value, operand);
-            case "$ne":
-                return !equalsOrContains(value, operand);
-            case "$in":
-                return list(operator, operand).some((o) =>
-                    equalsOrContains(value, o)
-                );
-            case "$nin":
-                return !list(operator, operand).some((o) =>
-                    equalsOrContains(value, o)
-                );
-            case "$all":
-                // An element may itself be a condition: the site sends
-                // {$all: [{$regex: "^list:Bible"}, "topic:Health"]} for a tag with a wildcard.
-                return list(operator, operand).every((o) =>
-                    isOperatorObject(o)
-                        ? matchesField(db, value, o, field)
-                        : equalsOrContains(value, o)
-                );
-            case "$exists":
-                return (value !== undefined) === !!operand;
-            case "$gt":
-            case "$gte":
-            case "$lt":
-            case "$lte":
-                return compareRange(value, operator, operand);
-            case "$regex": {
-                const options = (condition as { $options?: string }).$options;
-                const regex = new RegExp(
-                    translateRegex(String(operand)),
-                    options ?? ""
-                );
-                return valuesOf(value).some(
-                    (v) => typeof v === "string" && regex.test(v)
-                );
-            }
-            case "$options":
-                return true; // used by $regex
-            case "$inQuery":
-                return matchesInQuery(db, value, operand);
-            default:
-                throw new ParseQueryError(
-                    `The fake Parse server does not support the operator "${operator}" (on the field "${field}").`
-                );
-        }
-    });
+    return Object.entries(condition).every(([operator, operand]) =>
+        kFieldOperators[operator].matches({
+            db,
+            value,
+            operand,
+            condition,
+            field,
+            operator,
+        })
+    );
+}
+
+/** What a field operator is given: the record's field `value` and the operator's `operand`. */
+interface OperatorUse {
+    db: ParseDatabase;
+    value: unknown;
+    operand: unknown;
+    condition: Record<string, unknown>;
+    field: string;
+    operator: string;
+}
+
+/**
+ * The operators of a field condition that the fake supports: how each matches a field, and, for
+ * one that holds further conditions, how to check those before any record is matched.
+ */
+const kFieldOperators: Record<
+    string,
+    {
+        matches: (use: OperatorUse) => boolean;
+        check?: (operand: unknown, field: string, operator: string) => void;
+    }
+> = {
+    $eq: { matches: (u) => equalsOrContains(u.value, u.operand) },
+    $ne: { matches: (u) => !equalsOrContains(u.value, u.operand) },
+    $in: {
+        matches: (u) =>
+            list(u.operator, u.operand).some((o) =>
+                equalsOrContains(u.value, o)
+            ),
+    },
+    $nin: {
+        matches: (u) =>
+            !list(u.operator, u.operand).some((o) =>
+                equalsOrContains(u.value, o)
+            ),
+    },
+    // An element may itself be a condition: the site sends
+    // {$all: [{$regex: "^list:Bible"}, "topic:Health"]} for a tag with a wildcard.
+    $all: {
+        matches: (u) =>
+            list(u.operator, u.operand).every((o) =>
+                isOperatorObject(o)
+                    ? matchesField(u.db, u.value, o, u.field)
+                    : equalsOrContains(u.value, o)
+            ),
+        check: (operand, field, operator) =>
+            list(operator, operand).forEach((o) => checkCondition(o, field)),
+    },
+    $exists: { matches: (u) => (u.value !== undefined) === !!u.operand },
+    $gt: { matches: (u) => compareRange(u.value, "$gt", u.operand) },
+    $gte: { matches: (u) => compareRange(u.value, "$gte", u.operand) },
+    $lt: { matches: (u) => compareRange(u.value, "$lt", u.operand) },
+    $lte: { matches: (u) => compareRange(u.value, "$lte", u.operand) },
+    $regex: {
+        matches: (u) => {
+            const options = (u.condition as { $options?: string }).$options;
+            const regex = new RegExp(
+                translateRegex(String(u.operand)),
+                options ?? ""
+            );
+            return valuesOf(u.value).some(
+                (v) => typeof v === "string" && regex.test(v)
+            );
+        },
+    },
+    $options: { matches: () => true }, // used by $regex
+    $inQuery: {
+        matches: (u) => matchesInQuery(u.db, u.value, u.operand),
+        check: (operand) => {
+            const inner = operand as {
+                where?: Record<string, unknown>;
+                className?: string;
+            };
+            if (!inner.className)
+                throw new ParseQueryError("$inQuery must name a className.");
+            checkWhere(inner.where ?? {});
+        },
+    },
+};
+
+/** Throw a ParseQueryError naming the first operator in `where` that the fake does not support. */
+function checkWhere(where: Record<string, unknown>): void {
+    for (const [key, condition] of Object.entries(where)) {
+        if (key === "$or" || key === "$and")
+            list<Record<string, unknown>>(key, condition).forEach(checkWhere);
+        else if (key.startsWith("$"))
+            throw new ParseQueryError(
+                `The fake Parse server does not support the operator "${key}" at the top of a where clause.`
+            );
+        else checkCondition(condition, key);
+    }
+}
+
+function checkCondition(condition: unknown, field: string): void {
+    if (!isOperatorObject(condition)) return;
+    for (const [operator, operand] of Object.entries(condition)) {
+        const spec = Object.prototype.hasOwnProperty.call(
+            kFieldOperators,
+            operator
+        )
+            ? kFieldOperators[operator]
+            : undefined;
+        if (!spec)
+            throw new ParseQueryError(
+                `The fake Parse server does not support the operator "${operator}" (on the field "${field}").`
+            );
+        spec.check?.(operand, field, operator);
+    }
 }
 
 function isOperatorObject(
@@ -312,12 +380,11 @@ function matchesInQuery(
     value: unknown,
     operand: unknown
 ): boolean {
+    // checkWhere made sure that it names a className.
     const inner = operand as {
         where?: Record<string, unknown>;
-        className?: string;
+        className: string;
     };
-    if (!inner.className)
-        throw new ParseQueryError("$inQuery must name a className.");
     return valuesOf(value).some((v) => {
         if (!isPointer(v) || v.className !== inner.className) return false;
         const target = resolvePointer(db, v);

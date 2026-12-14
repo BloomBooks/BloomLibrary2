@@ -248,6 +248,51 @@ describe("the fake Parse server", () => {
         expect(plain.langPointers).toEqual([pointer("language", "en")]);
     });
 
+    it("refuses an unsupported operator even where no record would reach it", () => {
+        const db = makeDb();
+        const textSearch = { $text: { $search: "cat" } };
+        // An empty class.
+        expect(() =>
+            runParseQuery({ books: [] }, "books", {
+                where: { title: textSearch },
+            })
+        ).toThrow(/"\$text"/);
+        // A condition after one that no record meets.
+        expect(() =>
+            runParseQuery(db, "books", {
+                where: { title: "No such book", tags: textSearch },
+            })
+        ).toThrow(/"\$text"/);
+        // A branch of $or after one that every record meets, and inside $inQuery and $all.
+        expect(() =>
+            runParseQuery(db, "books", {
+                where: {
+                    $or: [
+                        { pageCount: { $exists: true } },
+                        { title: textSearch },
+                    ],
+                },
+            })
+        ).toThrow(/"\$text"/);
+        expect(() =>
+            runParseQuery(db, "books", {
+                where: {
+                    langPointers: {
+                        $inQuery: {
+                            where: { isoCode: { $nearSphere: 1 } },
+                            className: "language",
+                        },
+                    },
+                },
+            })
+        ).toThrow(/"\$nearSphere"/);
+        expect(() =>
+            runParseQuery(db, "books", {
+                where: { tags: { $all: [{ $elemMatch: {} }] } },
+            })
+        ).toThrow(/"\$elemMatch"/);
+    });
+
     it("refuses an operator, a parameter or a key that it does not support, and names it", () => {
         const db = makeDb();
         expect(() =>

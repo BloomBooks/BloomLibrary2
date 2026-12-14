@@ -57,21 +57,29 @@ async function waitForCollectionShown(page: Page): Promise<void> {
  * stays unrendered.
  */
 async function revealLazyContent(page: Page): Promise<void> {
-    // BookGroup's own placeholder, and react-lazyload's default one around a book card.
-    const placeholders = page.locator("li.placeholder, .lazyload-placeholder");
-    for (let attempt = 0; attempt < 50; attempt++) {
-        const count = await placeholders.count();
-        if (count === 0) return;
-        await placeholders.first().scrollIntoViewIfNeeded();
-        await expect
-            .poll(() => placeholders.count(), {
-                message:
-                    "a row or book card that scrolled into view did not render",
-            })
-            .toBeLessThan(count);
+    // BookGroup's own placeholder, and react-lazyload's default one around a book card. A row
+    // that renders can bring placeholders of its own for its book cards, so the helper waits for
+    // each placeholder it scrolled to to go, rather than for the number of them to fall.
+    const kPlaceholders = "li.placeholder, .lazyload-placeholder";
+    for (let attempt = 0; attempt < 500; attempt++) {
+        const placeholder = await page.$(kPlaceholders);
+        if (!placeholder) return;
+        try {
+            await placeholder.scrollIntoViewIfNeeded();
+            await expect
+                .poll(() => placeholder.evaluate((el) => el.isConnected), {
+                    message:
+                        "a row or book card that scrolled into view did not render",
+                })
+                .toBe(false);
+        } finally {
+            await placeholder.dispose();
+        }
     }
     throw new Error(
-        `${await placeholders.count()} rows or book cards never rendered after scrolling to them.`
+        `${await page
+            .locator(kPlaceholders)
+            .count()} rows or book cards never rendered after scrolling to them.`
     );
 }
 
