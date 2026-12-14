@@ -82,7 +82,7 @@ export function useGetLanguagesWithTheseBooks(
     collection: ICollection,
     reportBooksAndLanguages?: (bookCount: number, langCount: number) => void
 ) {
-    const languagesWithoutGroups = collection.languagesWithoutGroups;
+    const { languagesWithoutGroups } = collection;
     const filter: IFilter = collection.filter!;
     const searchResults = useSearchBooks(
         {
@@ -133,17 +133,19 @@ export function useGetLanguagesWithTheseBooks(
         [languagesByBookCount, langTagToBooks, languagesWithoutGroups]
     );
     // When some languages get no group, the page's count covers only the languages it shows and
-    // the books found in them. Otherwise it is the query's own count, as before.
-    const { bookCount: totalBookCount, langCount } =
-        languagesWithoutGroups?.length && langTagToBooks.size
-            ? countBooksAndLanguagesShown(
-                  languagesWithTheseBooks,
-                  searchResults.books
-              )
-            : {
-                  bookCount: searchResults.totalMatchingRecords,
-                  langCount: langTagToBooks.size,
-              };
+    // the books that their groups hold. Otherwise it is the query's own count.
+    const someLanguagesHaveNoGroup =
+        !!languagesWithoutGroups?.length && langTagToBooks.size > 0;
+    const totalBookCount = someLanguagesHaveNoGroup
+        ? countBooksShown(
+              languagesWithTheseBooks,
+              searchResults.books,
+              filter.feature
+          )
+        : searchResults.totalMatchingRecords;
+    const langCount = someLanguagesHaveNoGroup
+        ? languagesWithTheseBooks.length
+        : langTagToBooks.size;
     useEffect(() => {
         if (reportBooksAndLanguages && !waiting) {
             reportBooksAndLanguages(totalBookCount, langCount);
@@ -159,7 +161,7 @@ export function useGetLanguagesWithTheseBooks(
 // The languages to show a row or card for, sorted by name: each language in `allLanguages` that has
 // books in `langTagToBooks` and is not in `languagesWithoutGroups`, then the books with no language,
 // if there are any. A book shows on the page as long as one of its languages is shown.
-export function languagesWithGroups(
+function languagesWithGroups(
     allLanguages: ILanguage[],
     langTagToBooks: Map<string, IBasicBookInfo[]>,
     languagesWithoutGroups?: string[]
@@ -187,43 +189,79 @@ export function languagesWithGroups(
     return result;
 }
 
-// The number of languages in `shownLanguages`, and the number of `books` in at least one of them
-// (a book with no language counts when the group of books with no language is shown). This counts
-// the query's records, as the query's own count and each language card's count do, so a book that a
-// row leaves out as a near-duplicate of another still counts.
-function countBooksAndLanguagesShown(
+// The number of `books` that some shown group holds. This counts the query's records, as the query's
+// own count and each language card's count do, so a book that a row leaves out as a near-duplicate of
+// another still counts.
+function countBooksShown(
     shownLanguages: ILanguage[],
-    books: IBasicBookInfo[]
-): { bookCount: number; langCount: number } {
+    books: IBasicBookInfo[],
+    feature?: string
+): number {
     const shownTags = new Set(shownLanguages.map((l) => l.isoCode));
-    const bookCount = books.filter((b) =>
-        b.languages?.length
-            ? b.languages.some((l) => shownTags.has(l.isoCode))
-            : shownTags.has(kTagForNoLanguage)
+    return books.filter((b) =>
+        groupsOfBook(b, feature).some((tag) => shownTags.has(tag))
     ).length;
-    return { bookCount, langCount: shownLanguages.length };
 }
 
-// Makes a row of books for each language that some book is in. A book goes in the row of each of its
-// languages, except that when the collection is filtered by a language-dependent feature, it goes
-// only in the rows of the languages it has that feature in.
-export function groupBooksByLanguage(
+// The language tags of the groups that a book goes in: each of its languages, except that when the
+// collection is filtered by a language-dependent feature, only the languages it has that feature in
+// (BL-9257).
+function groupsOfBook(book: IBasicBookInfo, feature?: string): string[] {
+    const arbitraryMaxLangsPerBook = 20;
+    const needLangCheck = feature && featureIsLanguageDependent(feature);
+    const tags = book.languages
+        .slice(0, arbitraryMaxLangsPerBook)
+        .map((l) => l.isoCode)
+        .filter(
+            (langCode) =>
+                langCode &&
+                (!needLangCheck ||
+                    bookHasFeatureInLanguage(book.features, feature!, langCode))
+        );
+    if (tags.length) return tags;
+    // This handles two very distinct use cases.
+    //
+    // 1. The book has no language at all. This is what we refer to in the UI as a "Picture Book (no text)".
+    //    In a context where we are listing out the languages (by-language-card/by-language-group),
+    //    this will get its own "language" card/group. The query logic knows how to count and display these.
+    if (!book.languages || book.languages.length === 0)
+        return [kTagForNoLanguage];
+    // 2. The book has one or more languages, but none of those match the language-specific feature
+    //    we are displaying.
+    //
+    //    Book may have been uploaded without user setting the collection language for sign language.
+    //    (Note: Not really the case anymore. Uploading as a sign language book requires the SL language code to be set,
+    //    in both Bloom editor and in BulkUpload. However, still could be possible for the SL feature to be manually added
+    //    after the fact, and if you don't specify the lang code (and the Staff Panel doesn't let you...),
+    //    that'd lead to this case. [JS])
+    //    We still want it to show up somewhere in the sign language collection page.
+    //    We don't know how this can happen for any feature other than sign language, but
+    //    there are a few cases where it does, so we decided to allow it for all of them
+    //    so at least every book with the feature gets listed somehow.
+    //
+    //    When working on this Oct 2023, I (AP) discovered there are many (43) talking books
+    //    with a mismatch of language feature tags. Some are simply missing the language tag
+    //    for some of the languages in the book. For example, a book with English audio/text,
+    //    Tok Pisin audio/text, and Hakö text was only tagged as having Hakö though the feature
+    //    array was correctly set as talkingBook, talkingBook:en, talkingBook:tpi.
+    //
+    //    Note, this was originally implemented with an "Unknown" language group at the end,
+    //    but that didn't play well with the by-language-card layout/logic. Specifically, there
+    //    is no (reasonable) way for the query logic to count or query for this special case directly.
+    //    So now we just add it to *some* language group.
+    return [book.lang1Tag || book.languages[0].isoCode];
+}
+
+// Makes a row of books for each group that some book goes in (groupsOfBook). Of the books in a row
+// that have the same comparison key (near-duplicates), the first one wins.
+function groupBooksByLanguage(
     books: IBasicBookInfo[],
     feature?: string
 ): Map<string, IBasicBookInfo[]> {
-    const arbitraryMaxLangsPerBook = 20;
-    const needLangCheck = feature && featureIsLanguageDependent(feature);
     const mapOfLangToBookArray = new Map<string, IBasicBookInfo[]>();
-    // for b in books
-    // for langIndex = 1... arbitraryMaxLangsPerBook
-    // lang = book.langs[langIndex]
-    // if x[lang][b.comparisonKey] is missing, add x[lang][b.phash].
-    // So the first book (in each set with the same comparisonKey) that has a particular language wins.
     books.forEach((book) => {
-        let isBookAdded = false;
         const key = DefaultBookComparisonKeyIgnoringLanguages(book);
-        const addBookToLang = (langCode: string) => {
-            isBookAdded = true;
+        groupsOfBook(book, feature).forEach((langCode) => {
             if (!mapOfLangToBookArray.get(langCode)) {
                 mapOfLangToBookArray.set(langCode, []);
             }
@@ -239,63 +277,7 @@ export function groupBooksByLanguage(
                 // shallow copy this so that it's easier to debug issues related to the sortKey we may add to each version of the book depending on the language of the row (if the selected ordering scheme sorts by title).
                 booksInLang.push(Object.assign({}, book));
             }
-        };
-        for (
-            let langIndex = 0;
-            langIndex < arbitraryMaxLangsPerBook;
-            langIndex++
-        ) {
-            const langCode = book.languages[langIndex]?.isoCode;
-            if (langCode) {
-                // When filtering by feature, a book only gets added to the list for a given language
-                // if it has the feature IN THAT LANGUAGE (BL-9257)
-                if (needLangCheck) {
-                    if (
-                        !bookHasFeatureInLanguage(
-                            book.features,
-                            feature!,
-                            langCode
-                        )
-                    ) {
-                        continue; // don't want this book in this language list.
-                    }
-                }
-                addBookToLang(langCode);
-            }
-        }
-        if (!isBookAdded) {
-            // This handles two very distinct use cases.
-            //
-            // 1. The book has no language at all. This is what we refer to in the UI as a "Picture Book (no text)".
-            //    In a context where we are listing out the languages (by-language-card/by-language-group),
-            //    this will get its own "language" card/group. The query logic knows how to count and display these.
-            if (!book.languages || book.languages.length === 0)
-                addBookToLang(kTagForNoLanguage);
-            // 2. The book has one or more languages, but none of those match the language-specific feature
-            //    we are displaying.
-            //
-            //    Book may have been uploaded without user setting the collection language for sign language.
-            //    (Note: Not really the case anymore. Uploading as a sign language book requires the SL language code to be set,
-            //    in both Bloom editor and in BulkUpload. However, still could be possible for the SL feature to be manually added
-            //    after the fact, and if you don't specify the lang code (and the Staff Panel doesn't let you...),
-            //    that'd lead to this case. [JS])
-            //    We still want it to show up somewhere in the sign language collection page.
-            //    We don't know how this can happen for any feature other than sign language, but
-            //    there are a few cases where it does, so we decided to allow it for all of them
-            //    so at least every book with the feature gets listed somehow.
-            //
-            //    When working on this Oct 2023, I (AP) discovered there are many (43) talking books
-            //    with a mismatch of language feature tags. Some are simply missing the language tag
-            //    for some of the languages in the book. For example, a book with English audio/text,
-            //    Tok Pisin audio/text, and Hakö text was only tagged as having Hakö though the feature
-            //    array was correctly set as talkingBook, talkingBook:en, talkingBook:tpi.
-            //
-            //    Note, this was originally implemented with an "Unknown" language group at the end,
-            //    but that didn't play well with the by-language-card layout/logic. Specifically, there
-            //    is no (reasonable) way for the query logic to count or query for this special case directly.
-            //    So now we just add it to *some* language group.
-            else addBookToLang(book.lang1Tag || book.languages[0].isoCode);
-        }
+        });
     });
     return mapOfLangToBookArray;
 }

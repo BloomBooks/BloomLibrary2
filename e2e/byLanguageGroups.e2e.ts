@@ -375,3 +375,112 @@ for (const layout of kCardLayouts)
             .poll(async () => (await getAllBookTitles(page)).sort())
             .toEqual(["Cat", "Dog"]);
     });
+
+// A collection's "languages without groups" (Contentful's languagesWithoutGroups): languages that get
+// no row or card of their own. A book in one of them still shows under its other languages.
+// "Kanga" has its own image hash, so that a test can add a near-duplicate of it.
+const kanga = {
+    title: "Kanga",
+    languages: [tokPisin],
+    bookHashFromImages: "kanga-images",
+};
+const kBooksWithEnglishInMost = [
+    shelfBook({ title: "Cat", languages: [english] }),
+    shelfBook({
+        titles: { de: "Hund", en: "Dog" },
+        languages: [german, english],
+    }),
+    shelfBook({
+        titles: { sw: "Ndege", en: "Bird" },
+        languages: [english, swahili],
+    }),
+    shelfBook(kanga),
+];
+
+test("a by-language collection gives no row to its languages without groups, and their bilingual books stay in their other rows", async ({
+    page,
+    fakeLibrary,
+}) => {
+    await openCollectionOf(
+        page,
+        fakeLibrary,
+        { fields: { languagesWithoutGroups: ["en"] } },
+        [
+            ...kBooksWithEnglishInMost,
+            // A near-duplicate of "Kanga": its row shows one of them.
+            shelfBook(kanga),
+        ]
+    );
+
+    // No English row; "Cat", in English only, is left out.
+    await expect
+        .poll(() => getBookRows(page))
+        .toEqual([
+            { heading: kGerman, books: ["Hund"] },
+            { heading: kSwahili, books: ["Ndege"] },
+            { heading: kTokPisin, books: ["Kanga"] },
+        ]);
+    // The banner counts only the languages shown and the books in them. Like each card's count, it
+    // counts both records of "Kanga".
+    await expect
+        .poll(() => getBooksAndLanguagesCount(page))
+        .toEqual({ books: 4, languages: 3 });
+});
+
+for (const layout of kCardLayouts)
+    test(`a ${layout} collection gives no card to its languages without groups`, async ({
+        page,
+        fakeLibrary,
+    }) => {
+        await openCollectionOf(
+            page,
+            fakeLibrary,
+            { layout, fields: { languagesWithoutGroups: ["en"] } },
+            kBooksWithEnglishInMost
+        );
+
+        await expect
+            .poll(() => getCollectionCards(page))
+            .toEqual([
+                { label: kGerman, bookCount: 1 },
+                { label: kSwahili, bookCount: 1 },
+                { label: kTokPisin, bookCount: 1 },
+            ]);
+        await expect
+            .poll(() => getBooksAndLanguagesCount(page))
+            .toEqual({ books: 3, languages: 3 });
+    });
+
+test("a by-language collection of books with a feature counts only the books that its shown rows hold, when some languages get no row", async ({
+    page,
+    fakeLibrary,
+}) => {
+    await openCollectionOf(
+        page,
+        fakeLibrary,
+        {
+            filter: { feature: "talkingBook" },
+            fields: { languagesWithoutGroups: ["en"] },
+        },
+        [
+            // Talks only in English, which gets no row, so no row holds it, though it is in French too.
+            shelfBook({
+                titles: { en: "Talks in English", fr: "Parle en anglais" },
+                languages: [english, french],
+                features: ["talkingBook", "talkingBook:en"],
+            }),
+            shelfBook({
+                title: "Parle en français",
+                languages: [french],
+                features: ["talkingBook", "talkingBook:fr"],
+            }),
+        ]
+    );
+
+    await expect
+        .poll(() => getBookRows(page))
+        .toEqual([{ heading: kFrench, books: ["Parle en français"] }]);
+    await expect
+        .poll(() => getBooksAndLanguagesCount(page))
+        .toEqual({ books: 1, languages: 1 });
+});
