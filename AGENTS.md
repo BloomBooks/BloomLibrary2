@@ -9,6 +9,13 @@ Work is tracked in the Bloom YouTrack: https://issues.bloomlibrary.org/youtrack
 
 ## End-to-end tests
 
+A change to what a page shows from its books or its Contentful entries (a collection's layout, its
+rows or cards, its counts, how it sorts or filters, a new Contentful field) can be tested end to end
+in a real browser with no real server and no password: the `fakeLibrary` fixture runs the site
+unchanged against collections, books and languages that the test declares. Reach for it before
+mocking React hooks in a unit test, and before deciding that such a behavior can only be checked by
+hand against dev or production data. `e2e/byLanguageGroups.e2e.ts` is an example.
+
 Before writing or changing a test in `e2e/`, read `e2e/README.md`, in particular "Every step is a
 helper call": a test says what happens, and the helpers in `e2e/helpers/` say how. A test about
 what a page does with its data runs on the fake library (`fakeLibrary` fixture), which answers
