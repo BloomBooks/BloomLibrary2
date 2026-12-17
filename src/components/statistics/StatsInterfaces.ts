@@ -19,7 +19,6 @@ export interface IStatsPageProps {
         fn: ExportDataFn | undefined,
         waiting: boolean // true if we are waiting for results.
     ) => void;
-    setBackgroundColor: (color: string) => void;
 }
 
 export interface IOverviewStats {
@@ -100,6 +99,8 @@ export interface IScreen {
     urlKey: string;
     label: string;
     component: React.FunctionComponent<IStatsPageProps>;
+    // The color behind the screen; white if left out.
+    backgroundColor?: string;
 }
 
 export const kStatsPageGray = "#efeeee";

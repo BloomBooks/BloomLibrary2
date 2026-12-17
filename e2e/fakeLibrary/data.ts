@@ -28,10 +28,76 @@ export interface FakeLanguage {
 /** A book of the fake library: a record of Parse's `books` class. */
 export type FakeBook = ParseRecord & { title: string; baseUrl: string };
 
+/** The Bloom API's reading statistics endpoints (`/v1/stats/reading/<endpoint>`). */
+export const kReadingStatsEndpoints = [
+    "overview",
+    "per-book",
+    "per-day",
+    "locations",
+] as const;
+export type ReadingStatsEndpoint = typeof kReadingStatsEndpoints[number];
+
+/** The Bloom API, which the site asks for reading statistics (for dev's books too). */
+export const kBloomApiHost = "api.bloomlibrary.org";
+
+/**
+ * The reading statistics endpoint that a request to `url` asks, or undefined when `url` is not the
+ * address of one.
+ */
+export function readingStatsEndpointOf(
+    url: URL
+): ReadingStatsEndpoint | undefined {
+    if (url.hostname !== kBloomApiHost) return undefined;
+    const name = /^\/v1\/stats\/reading\/([^/]+)$/.exec(url.pathname)?.[1];
+    return kReadingStatsEndpoints.find((endpoint) => endpoint === name);
+}
+
+/** A row of a reading statistics answer, in the API's own format (lower-case column names). */
+export type ReadingStatsRow = Record<string, string | number | null>;
+
 /** Everything a test can declare. The language table holds the books' languages. */
 export interface FakeLibraryData {
     books?: FakeBook[];
     collections?: ContentfulItem[];
+    /** The rows that each reading statistics endpoint answers with, whatever the filter. An
+     * endpoint that the test gives no rows answers with none. */
+    readingStats?: Partial<Record<ReadingStatsEndpoint, ReadingStatsRow[]>>;
+}
+
+/** A row of `per-day` reading statistics: the Bloom Reader sessions on one day (YYYY-MM-DD). */
+export function fakeDailyReaderSessions(
+    date: string,
+    sessions: number
+): ReadingStatsRow {
+    return {
+        datelocal: date,
+        bookbranding: "Default",
+        country: "Kenya",
+        bloomreadersessions: String(sessions),
+    };
+}
+
+/** A row of `per-book` reading statistics for a book that readers started and took quizzes in. */
+export function fakeBookReadingStats(
+    book: FakeBook,
+    options: { started?: number; quizzesTaken?: number } = {}
+): ReadingStatsRow {
+    return {
+        bookinstanceid: `instance-${book.objectId}`,
+        booktitle: book.title,
+        bookbranding: "Default",
+        language: "en",
+        started: String(options.started ?? 10),
+        finished: "5",
+        numquestionsinbook: "4",
+        numquizzestaken: String(options.quizzesTaken ?? 3),
+        meanpctquestionscorrect: "75",
+        medianpctquestionscorrect: "75",
+        shelldownloads: "0",
+        pdfdownloads: "0",
+        epubdownloads: "0",
+        bloompubdownloads: "0",
+    };
 }
 
 let lastId = 0;
