@@ -2,6 +2,31 @@ import { useMemo } from "react";
 import { IStatsPageProps, IOverviewStats } from "./StatsInterfaces";
 import { useCollectionStats } from "../../connection/LibraryQueryHooks";
 
+// The overview of a collection with no analytics in the date range.
+export function getEmptyOverviewStats(): IOverviewStats {
+    return {
+        booksWithAnalytics: 0,
+        languages: 0,
+        topics: 0,
+
+        usersWeb: 0,
+        usersApps: 0,
+        usersBloomReader: 0,
+        usersBloomPUBViewer: 0,
+
+        downloadsEpub: 0,
+        downloadsBloomPub: 0,
+        downloadsPDF: 0,
+        downloadsShellbooks: 0,
+
+        readsBloomReader: 0,
+        readsWeb: 0,
+        readsApps: 0,
+
+        countries: 0,
+    };
+}
+
 export function useGetOverviewStats(
     props: IStatsPageProps
 ): IOverviewStats | undefined {
@@ -15,28 +40,7 @@ export function useGetOverviewStats(
         const stats = response["data"]["stats"][0];
 
         if (!stats) {
-            const defaultResult: IOverviewStats = {
-                booksWithAnalytics: 0,
-                languages: 0,
-                topics: 0,
-
-                usersWeb: 0,
-                usersApps: 0,
-                usersBloomReader: 0,
-                usersBloomPUBViewer: 0,
-
-                downloadsEpub: 0,
-                downloadsBloomPub: 0,
-                downloadsPDF: 0,
-                downloadsShellbooks: 0,
-
-                readsBloomReader: 0,
-                readsWeb: 0,
-                readsApps: 0,
-
-                countries: 0,
-            };
-            return defaultResult;
+            return getEmptyOverviewStats();
         }
 
         // The parseInts are important.

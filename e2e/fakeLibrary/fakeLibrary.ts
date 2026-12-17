@@ -7,7 +7,8 @@
 // server's format (see parseQuery.ts and contentfulQuery.ts).
 //
 // Every request that leaves the local dev server is one of these:
-// - for Parse, Contentful or S3: answered from the declared data. A request that the fake does not
+// - for Parse, Contentful, S3 or the Bloom API's reading statistics: answered from the declared
+//   data. A request that the fake does not
 //   know how to answer (a class, an endpoint, an operator, a file it has no answer for) is a
 //   problem;
 // - for analytics, error reporting or web fonts: blocked, since nothing a test checks comes from
@@ -29,13 +30,17 @@ import {
     buildParseDatabase,
     FakeBook,
     FakeLibraryData,
+    kBloomApiHost,
+    kReadingStatsEndpoints,
+    ReadingStatsEndpoint,
+    readingStatsEndpointOf,
 } from "./data";
 import { ParseQueryError, ParseQueryParams, runParseQuery } from "./parseQuery";
 
 /** What the `fakeLibrary` fixture gives a test. */
 export interface FakeLibrary {
-    /** Add these books and collections (and the books' languages) to the library. The browser's requests from
-     * then on are answered from everything added so far. */
+    /** Add these books and collections (and the books' languages), and these reading statistics, to
+     * the library. The browser's requests from then on are answered from everything added so far. */
     add(data: FakeLibraryData): void;
 }
 
@@ -71,6 +76,7 @@ function answererFor(hostname: string): Answerer | undefined {
         return answerContentful;
     if (hostname === "images.ctfassets.net") return answerContentfulImage;
     if (hostname === "s3.amazonaws.com") return answerS3;
+    if (hostname === kBloomApiHost) return answerReadingStats;
     return undefined;
 }
 
@@ -84,7 +90,7 @@ export async function installFakeLibrary(
     siteHost: string,
     problems: string[]
 ): Promise<FakeLibrary> {
-    const data: DeclaredData = { books: [], collections: [] };
+    const data: DeclaredData = { books: [], collections: [], readingStats: {} };
     const recordProblem = (request: Request, reason: string) =>
         problems.push(`${request.method()} ${request.url()}\n    ${reason}`);
 
@@ -132,6 +138,13 @@ export async function installFakeLibrary(
         add: (more) => {
             data.books.push(...(more.books ?? []));
             data.collections.push(...(more.collections ?? []));
+            for (const [endpoint, rows] of Object.entries(
+                more.readingStats ?? {}
+            ) as [ReadingStatsEndpoint, typeof rows][])
+                data.readingStats[endpoint] = [
+                    ...(data.readingStats[endpoint] ?? []),
+                    ...(rows ?? []),
+                ];
         },
     };
 }
@@ -253,5 +266,24 @@ async function answerS3(route: Route, data: DeclaredData) {
         headers: corsHeaders(request),
         contentType: "image/png",
         body: kPlaceholderPng,
+    });
+}
+
+/** A question to the Bloom API's reading statistics: answered with the rows that the test declared
+ * for that endpoint, whatever the filter. */
+async function answerReadingStats(route: Route, data: DeclaredData) {
+    const request = route.request();
+    const endpoint = readingStatsEndpointOf(new URL(request.url()));
+    if (request.method() !== "POST" || !endpoint)
+        throw new UnansweredRequest(
+            `The fake Bloom API answers only questions about reading statistics (POST /v1/stats/reading/<${kReadingStatsEndpoints.join(
+                "|"
+            )}>).`
+        );
+    await route.fulfill({
+        status: 200,
+        headers: corsHeaders(request),
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify({ stats: data.readingStats[endpoint] ?? [] }),
     });
 }

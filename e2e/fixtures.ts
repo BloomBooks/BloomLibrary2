@@ -65,9 +65,9 @@ export const test = base.extend<{
     devBooks: DevBooks;
     fakeLibrary: FakeLibrary;
 }>({
-    // Answers every request to Parse, Contentful and S3 from the data that the test adds, and lets
-    // no request reach any other server but the local dev server (fakeLibrary/fakeLibrary.ts). A
-    // request that it cannot answer fails the test, which names it.
+    // Answers every request to Parse, Contentful, S3 and the Bloom API's reading statistics from the
+    // data that the test adds, and lets no request reach any other server but the local dev server
+    // (fakeLibrary/fakeLibrary.ts). A request that it cannot answer fails the test, which names it.
     fakeLibrary: async ({ context, baseURL }, giveToTest, testInfo) => {
         const problems: string[] = [];
         const library = await installFakeLibrary(

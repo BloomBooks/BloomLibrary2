@@ -12,7 +12,7 @@ A test runs the site against one of two things:
   real services do: which books a Parse query finds, signing in, saving a change, the harvester's
   files.
 - **The fake library** (see "The fake library" below), which answers every request to Parse,
-  Contentful and S3 from data that the test declares. Use it when the test is about what a page
+  Contentful, S3 and the Bloom API's reading statistics from data that the test declares. Use it when the test is about what a page
   does with the data, such as how a collection with a given layout and settings shows its books.
   Such a test needs no password, and no network beyond the local dev server.
 
@@ -85,7 +85,8 @@ to the API from the test's own process and hands the API's real answer to the pa
 A test that asks for the `fakeLibrary` fixture runs the site with no real server behind it. The
 test declares the collections, books and languages that the library holds, with the builders in
 `fakeLibrary/data.ts`, and the fixture answers every request that the browser makes to Parse,
-Contentful and the books' files on S3 from that data, using Playwright's routing. The site's code
+Contentful, the books' files on S3 and the Bloom API's reading statistics from that data, using
+Playwright's routing. The site's code
 does not change and cannot tell the difference.
 
 ```ts
@@ -125,6 +126,10 @@ test("...", async ({ page, fakeLibrary }) => {
   count query and the language list agree, whatever the page asks. It supports the operators that
   the site sends; a query with another one fails the test and names it, and that is the place to
   add it. `fakeLibrary/parseQuery.test.ts` tests it. (`fakeLibrary/parseQuery.ts`)
+- **The reading statistics are the rows that the test declares** for each endpoint
+  (`readingStats` in `fakeLibrary.add`, with builders such as `fakeDailyReaderSessions`, `fakeCityReads` and
+  `fakeBookReadingStats`), in the API's own format. The fake answers each endpoint with its rows
+  whatever the filter; an endpoint with none declared answers with no rows.
 - **A request that the fake cannot answer fails the test**, which lists its URL and the reason: an
   unknown Parse class or operator, a Contentful query parameter, a book file other than a
   thumbnail, any write, and any request to another server. So a page that starts depending on
@@ -262,12 +267,13 @@ When you change markup that a helper reads, update the helper in the same PR.
 | `devSite.ts` | The suite's address (`dev.localhost:5175`), and each data source's parse server. |
 | `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books, and the `devBooks` fixture: `make(state, owner?)`, which writes a book on dev in that state, owned by `tester` or the account named, and deletes it after the test, and `findHarvestedBookWithPdf()`. |
 | `helpers/account.ts` | `signInAs(page, account)`, which signs in as one of the test accounts through the user menu and FirebaseUI's email form, and skips the test when its password is not set; `signInAsTestAccount(page)` for `tester`; `kCollectionEditorBookshelf`. |
-| `fakeLibrary/` | The fake library (see "The fake library" above): `data.ts`, its builders `fakeLanguage`, `fakeBook`, `fakeCollection`; `fakeLibrary.ts`, which answers the browser's requests; `parseQuery.ts` and `contentfulQuery.ts`, which run a query on the declared data. `fixtures.ts` gives it to a test as `fakeLibrary`. |
+| `fakeLibrary/` | The fake library (see "The fake library" above): `data.ts`, its builders `fakeLanguage`, `fakeBook`, `fakeCollection`, and the reading statistics rows `fakeDailyReaderSessions`, `fakeCityReads`, `fakeBookReadingStats`; `fakeLibrary.ts`, which answers the browser's requests; `parseQuery.ts` and `contentfulQuery.ts`, which run a query on the declared data. `fixtures.ts` gives it to a test as `fakeLibrary`. |
 | `helpers/bloomApi.ts` | `letSiteAskBloomApiAboutPermissions(context)`, which lets the page get the Bloom API's answer about a book's permissions. |
 | `helpers/book.ts` | `findFirstSearchResult(page, text)`, a book's id; `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
 | `helpers/collectionPage.ts` | A collection's page: `openCollectionPage(page, urlKey)`; `getBookRows(page)`, each row's heading and book titles; `getAllBookTitles(page)`; `getBooksAndLanguagesCount(page)`, the banner's "N books in M languages"; `getCollectionCards(page)`, each card's label and book count (a by-language-cards page's languages); `openCollectionCard(page, label)`. |
 | `helpers/devBooks.ts` | What `devBooks` uses: signing in to dev's parse server as the test account, and writing, finding and deleting books there. |
 | `helpers/harvestedFiles.ts` | `testBookBaseUrl(bookInstanceId)`, a `baseUrl` that names an empty folder; `serveTestBook(context, book)`, which answers the browser's requests for that book's harvested files from a book in `testBooks/`; `kTestBookShow`, the `show` field of such a book. |
+| `helpers/statsPage.ts` | A collection's statistics page: `openStatsPage(page, urlKey, screen?)`; `startOpeningStatsPage`, which does not wait for statistics; `chooseStatsScreen(page, label)`; `getChosenStatsScreen(page)`; `expectStatsScreenToShow(page, text)`; `goBackInStatsPage(page)`; `chooseReaderSessionsGrouping(page, choice)`; `chooseStatsStartDay(page, day)`; `isDateRangePickerOpen(page)`; `getStatsScreenBackground(page)`; `waitForStatsShown(page)`; `watchStatsRequests(page)`, which keeps the filter of each request that the page sends to each reading statistics endpoint; `holdStatsAnswers(page)`, which holds back the statistics until released; `waitForBookCountQuery(page)`. |
 | `helpers/grid.ts` | `withGridQuery(page, action)`, which returns the page of books that the grid's next query brought; `giveNextGridPageTags(page, tags)`, which gives the first books of that page those tags; `getColumnValues(page, heading)`, each row's book id and its cell in that column; `chooseColumnFilter(page, heading, choice)`; `getMatchingBooksCount(page)`; `expectColumnShown(page, heading)`. |
 
 ## The tests
@@ -283,3 +289,4 @@ When you change markup that a helper reads, update the helper in the same PR.
 | `googleTranslate.e2e.ts` | 694, BL-15339 - Google Translate on blorg: the site with its text nodes replaced as Google Translate replaces them (Chrome's own translation stays for a person) |
 | `staffControlsTags.e2e.ts` | 695, BL-15324 - Staff Controls tag save |
 | `byLanguageGroups.e2e.ts` | none: a collection's by-language rows and by-language cards, on the fake library (BL-17487) |
+| `statsRequests.e2e.ts` | none: how often a collection's statistics page asks for reading statistics, and that it is not rebuilt when its address changes, on the fake library (BL-17534) |
