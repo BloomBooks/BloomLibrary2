@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { saveAs } from "file-saver";
 
 // Tables and charts call this to provide a function that the parent screen can call in order
@@ -8,6 +8,12 @@ export function useProvideDataForExport(
     props: any
 ) {
     const { screenTitleRef, ...propsToWatch } = props;
+
+    // The export function below is registered again only when the number of rows or the props
+    // change. Rows can change without either (a screen fills in a column when a second query
+    // answers), so the function reads the rows as they are when the user exports.
+    const latestRows = useRef(rows);
+    latestRows.current = rows;
 
     useEffect(() => {
         // getting an undefined rows collection indicates we don't have a query result yet.
@@ -21,11 +27,12 @@ export function useProvideDataForExport(
         } else {
             // We have data, and this is how we can export it.
             props.registerExportDataFn(() => {
-                const headerRow = Object.keys(rows[0]);
+                const rowsNow = latestRows.current ?? [];
+                const headerRow = Object.keys(rowsNow[0] ?? {});
                 const all: string[][] = [];
                 all.push(headerRow);
 
-                rows.forEach((row) => {
+                rowsNow.forEach((row) => {
                     const valueRow = Object.values(row).map((v) =>
                         v ? v.toString() : ""
                     ) as string[];
