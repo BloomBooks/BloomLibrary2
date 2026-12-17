@@ -141,8 +141,12 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
     const showScreen = (index: number) => {
         const indexOfStats = history.location.pathname.indexOf("/stats");
         const base = history.location.pathname.substring(0, indexOfStats + 6);
-        // we don't have "stats/overview", just "stats".
-        history.push(index === 0 ? base : `${base}/${screens[index].urlKey}`);
+        history.push({
+            // we don't have "stats/overview", just "stats".
+            pathname: index === 0 ? base : `${base}/${screens[index].urlKey}`,
+            // The date range is in the query string, and the next screen keeps it.
+            search: history.location.search,
+        });
     };
 
     // What the screen that is shown last told us: how to export its data, if it has any, and

@@ -155,6 +155,23 @@ test("choosing another date range asks the server for that range", async ({
     expect(requests.filters("overview")[1].fromDate).toBe("2010-02-15");
 });
 
+test("choosing another screen keeps the date range", async ({
+    page,
+    fakeLibrary,
+}) => {
+    addCollectionWithStats(fakeLibrary);
+    const requests = watchStatsRequests(page);
+    await openStatsPage(page, kUrlKey);
+    // The start calendar shows February 2010 when no start is set.
+    await chooseStatsStartDay(page, 15);
+
+    await chooseStatsScreen(page, "Book Statistics");
+
+    expect(new URL(page.url()).searchParams.get("start")).toBe("2010-2-15");
+    expect(requests.filters("per-book")).toHaveLength(1);
+    expect(requests.filters("per-book")[0].fromDate).toBe("2010-02-15");
+});
+
 test("choosing the first day of the date range leaves the date range picker open, to choose the last day", async ({
     page,
     fakeLibrary,
