@@ -49,6 +49,20 @@ describe("useProvideDataForExport", () => {
         ]);
     });
 
+    it("gives a column to a value that only a later row has", () => {
+        // Only a book whose language has a name gets a languageName.
+        show([
+            { title: "Cat", language: "" },
+            { title: "Dog", language: "en", languageName: "English" },
+        ]);
+
+        expect(exportDataFn?.()).toEqual([
+            ["title", "language", "languageName"],
+            ["Cat", "", ""],
+            ["Dog", "en", "English"],
+        ]);
+    });
+
     it("offers no export while there are no rows", () => {
         show(undefined);
         expect(exportDataFn).toBeUndefined();

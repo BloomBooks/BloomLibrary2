@@ -27,16 +27,30 @@ export function useProvideDataForExport(
         } else {
             // We have data, and this is how we can export it.
             props.registerExportDataFn(() => {
-                const rowsNow = latestRows.current ?? [];
-                const headerRow = Object.keys(rowsNow[0] ?? {});
+                const rowsNow = (latestRows.current ?? []) as Record<
+                    string,
+                    unknown
+                >[];
+                // Not every row has every column (only a book whose language has a name has
+                // languageName), so the header is every column that any row has, and each row
+                // gives its value for each of them.
+                const headerRow: string[] = [];
+                rowsNow.forEach((row) =>
+                    Object.keys(row).forEach((column) => {
+                        if (headerRow.indexOf(column) < 0)
+                            headerRow.push(column);
+                    })
+                );
                 const all: string[][] = [];
                 all.push(headerRow);
 
                 rowsNow.forEach((row) => {
-                    const valueRow = Object.values(row).map((v) =>
-                        v ? v.toString() : ""
-                    ) as string[];
-                    all.push(valueRow);
+                    all.push(
+                        headerRow.map((column) => {
+                            const v = row[column];
+                            return v ? String(v) : "";
+                        })
+                    );
                 });
                 return all;
             }, false);
