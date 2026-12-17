@@ -175,9 +175,11 @@ test("the Overview asks for its book count without waiting for the statistics", 
     addCollectionWithStats(fakeLibrary);
     const releaseStats = await holdStatsAnswers(page);
 
+    // Listen before opening the page, so that a query sent while the page loads is not missed.
+    const bookCountQuery = waitForBookCountQuery(page);
     await startOpeningStatsPage(page, kUrlKey);
     // The statistics are held back, so this query can only come while the page waits for them.
-    await waitForBookCountQuery(page);
+    await bookCountQuery;
 
     releaseStats();
     await waitForStatsShown(page);
