@@ -2,6 +2,7 @@ import { expect, test } from "./fixtures";
 import {
     fakeBook,
     fakeBookReadingStats,
+    fakeCityReads,
     fakeCollection,
     fakeDailyReaderSessions,
     fakeLanguage,
@@ -11,6 +12,7 @@ import {
     chooseReaderSessionsGrouping,
     chooseStatsScreen,
     chooseStatsStartDay,
+    expectStatsScreenToShow,
     getChosenStatsScreen,
     getStatsScreenBackground,
     goBackInStatsPage,
@@ -57,6 +59,10 @@ function addCollectionWithStats(fakeLibrary: FakeLibrary) {
                 fakeDailyReaderSessions("2025-03-03", 4),
                 fakeDailyReaderSessions("2025-03-12", 7),
             ],
+            locations: [
+                fakeCityReads("Nairobi", "Kenya", "KE", 9),
+                fakeCityReads("Lae", "Papua New Guinea", "PG", 3),
+            ],
         },
     });
 }
@@ -81,6 +87,31 @@ test("coming back to a stats screen, or opening another that needs the same stat
     expect(requests.filters("per-book")).toHaveLength(1);
     expect(requests.filters("overview")).toHaveLength(1);
 });
+
+// Each screen with something that it draws from the statistics that addCollectionWithStats declares.
+for (const [screen, drawn] of [
+    // The label of the one bar, for the month of the two days that have sessions.
+    ["Bloom Reader Sessions", "Mar 2025"],
+    ["Book Statistics", "Cat"],
+    ["Comprehension Questions", "Cat"],
+    ["Locations: City Table", "Nairobi"],
+    // The top of the map's legend, which runs up to the 9 reads in Kenya.
+    ["Locations: Country Map", "7 - 9"],
+    ["Locations: Country Table", "Papua New Guinea"],
+]) {
+    test(`the ${screen} screen, chosen from the Overview, shows its statistics`, async ({
+        page,
+        fakeLibrary,
+    }) => {
+        addCollectionWithStats(fakeLibrary);
+        await openStatsPage(page, kUrlKey);
+
+        await chooseStatsScreen(page, screen);
+
+        expect(await getChosenStatsScreen(page)).toBe(screen);
+        await expectStatsScreenToShow(page, drawn);
+    });
+}
 
 test("the browser's Back button goes back to the screen shown before", async ({
     page,

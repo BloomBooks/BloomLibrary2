@@ -136,6 +136,17 @@ export async function chooseStatsScreen(
     await waitForStatsShown(page);
 }
 
+/**
+ * Wait for the chosen screen to show `text` somewhere in what it draws (a table cell, a chart's
+ * label, a map's legend). Fails, showing what the screen does draw, if it never does.
+ */
+export async function expectStatsScreenToShow(
+    page: Page,
+    text: string
+): Promise<void> {
+    await expect(page.locator("#screen")).toContainText(text);
+}
+
 /** The name of the screen that the screen chooser shows as chosen. */
 export async function getChosenStatsScreen(page: Page): Promise<string> {
     return (

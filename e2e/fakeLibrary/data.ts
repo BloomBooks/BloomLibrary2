@@ -77,6 +77,24 @@ export function fakeDailyReaderSessions(
     };
 }
 
+/** A row of `locations` reading statistics: the reads in one city. */
+export function fakeCityReads(
+    city: string,
+    country: string,
+    countryCode: string,
+    reads: number
+): ReadingStatsRow {
+    return {
+        city,
+        region: "-",
+        country,
+        country_code: countryCode,
+        city_latitude_gps: null,
+        city_longitude_gps: null,
+        cnt: String(reads),
+    };
+}
+
 /** A row of `per-book` reading statistics for a book that readers started and took quizzes in. */
 export function fakeBookReadingStats(
     book: FakeBook,
