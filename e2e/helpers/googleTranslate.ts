@@ -16,6 +16,9 @@ import { expect, test } from "@playwright/test";
 const kGoogleTranslateElementScript =
     "https://translate.google.com/translate_a/element.js?cb=e2eGoogleTranslateReady";
 
+/** How long the test waits for each thing that Google does before it gives up and skips. */
+const kGoogleWaitMs = 20_000;
+
 /**
  * Translate the page into `languageCode` (such as "pt") with Google's own translator, as a person
  * does who has Google translate the site: load Google's script, and choose the language in the
@@ -28,25 +31,38 @@ export async function translateWithGoogle(
     page: Page,
     languageCode: string
 ): Promise<void> {
-    await page.evaluate(() => {
-        const host = document.createElement("div");
-        host.id = "e2e-google-translate";
-        document.body.appendChild(host);
-        const w = window as any;
-        w.e2eGoogleTranslateReady = () => {
-            new w.google.translate.TranslateElement(
-                { pageLanguage: "en", autoDisplay: false },
-                host.id
-            );
-        };
-    });
-    try {
-        await page.addScriptTag({ url: kGoogleTranslateElementScript });
-    } catch (error) {
+    // The page loads Google's script itself, with a time limit of its own: a request to Google
+    // that stalls would otherwise hold the test until its timeout fails it.
+    const scriptLoad = await page.evaluate(
+        ({ url, limitMs }) => {
+            const host = document.createElement("div");
+            host.id = "e2e-google-translate";
+            document.body.appendChild(host);
+            const w = window as any;
+            w.e2eGoogleTranslateReady = () => {
+                new w.google.translate.TranslateElement(
+                    { pageLanguage: "en", autoDisplay: false },
+                    host.id
+                );
+            };
+            return new Promise<string>((resolve) => {
+                const script = document.createElement("script");
+                script.src = url;
+                script.onload = () => resolve("loaded");
+                script.onerror = () => resolve("the request failed");
+                setTimeout(
+                    () => resolve(`no answer within ${limitMs / 1000} s`),
+                    limitMs
+                );
+                document.head.appendChild(script);
+            });
+        },
+        { url: kGoogleTranslateElementScript, limitMs: kGoogleWaitMs }
+    );
+    if (scriptLoad !== "loaded")
         skipBecauseGoogleFailed(
-            `its script (${kGoogleTranslateElementScript}) did not load: ${error}`
+            `its script (${kGoogleTranslateElementScript}) did not load: ${scriptLoad}`
         );
-    }
 
     // Google's script adds a list of languages to the page, and translates when one is chosen.
     const languageList = page.locator("#e2e-google-translate select");
@@ -161,14 +177,14 @@ export function countTranslatedText(within: Locator): Promise<number> {
 }
 
 /**
- * Wait until `condition` returns true, for as long as an expectation waits. Returns false when it never
+ * Wait until `condition` returns true, for up to kGoogleWaitMs. Returns false when it never
  * does, so that the caller can say what Google failed to do.
  */
 async function becomesTrue(
     condition: () => Promise<boolean>
 ): Promise<boolean> {
     try {
-        await expect.poll(condition).toBe(true);
+        await expect.poll(condition, { timeout: kGoogleWaitMs }).toBe(true);
         return true;
     } catch {
         return false;
