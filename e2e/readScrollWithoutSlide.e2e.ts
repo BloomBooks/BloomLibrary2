@@ -105,10 +105,11 @@ test("[Test Case ID 721] READ: dragging page 1's scrollbar scrolls its text and 
         async () => {
             const restingPosition = await getPageSlidePosition(page);
             const page1 = await getShownPageId(page);
+            const scrollBeforeDrag = await getShownPageTextScroll(page);
             const positionsDuringDrag = await dragShownPageScrollbar(page, 150);
 
             expect(
-                await getShownPageTextScroll(page),
+                (await getShownPageTextScroll(page)) - scrollBeforeDrag,
                 "Dragging the scrollbar should scroll page 1's text"
             ).toBeGreaterThan(50);
             for (const position of positionsDuringDrag)
