@@ -30,7 +30,13 @@ export async function getShownPageId(page: Page): Promise<string> {
 }
 
 /**
- * Open the book's page and press READ, as a reader does. Returns when the player shows a page.
+ * Open the book's page and press READ, as a reader does. Returns when the player shows a page
+ * and has finished starting the book.
+ *
+ * For half a second after it shows the first page, bloom-player is starting the book, and the
+ * player that the site serves (bloom-player 2.23.0-alpha.5) does not start the narration of a
+ * page that the reader turns to in that time (BL-17177, fixed in later bloom-player versions).
+ * The player marks the end of that time by giving its next-page arrow `tabindex="5"`.
  */
 export async function openReadView(page: Page, bookId: string): Promise<void> {
     await page.goto(`/book/${bookId}`);
@@ -39,6 +45,10 @@ export async function openReadView(page: Page, bookId: string): Promise<void> {
         shownPage(page),
         `READ of the book ${bookId} should show a page`
     ).toBeVisible({ timeout: 60_000 });
+    await expect(
+        nextPageArrow(page),
+        `The player should finish starting the book ${bookId}`
+    ).toHaveAttribute("tabindex", "5");
 }
 
 /**
