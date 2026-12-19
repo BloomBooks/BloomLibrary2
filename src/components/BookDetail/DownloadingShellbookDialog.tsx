@@ -9,7 +9,7 @@ import {
     DialogContent,
     DialogTitle,
 } from "@material-ui/core";
-import { followUrl } from "./DownloadsGroup";
+import { followUrl } from "./BookDownload";
 import { getArtifactUrl } from "./ArtifactHelper";
 import { track } from "../../analytics/Analytics";
 import { getBookAnalyticsInfo } from "../../analytics/BookAnalyticsInfo";

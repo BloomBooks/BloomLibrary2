@@ -64,7 +64,8 @@ export const ArtifactAndChoice: React.FunctionComponent<{
     // the parent should give us the settings of the uploader if that is who is logged in,
     // or the moderator otherwise (people who are neither never see this component)
     visibilitySettings: ArtifactVisibilitySettings;
-    url: string;
+    // undefined while the link can't be followed yet (see getPanelUrl), "" when there is no file
+    url: string | undefined;
     onChange: (show: string) => void;
     currentUserIsUploader: boolean;
 }> = (props) => {
@@ -190,7 +191,7 @@ export const ArtifactAndChoice: React.FunctionComponent<{
     };
 
     const isInternalUrl = (): boolean => {
-        return props.url.startsWith("/");
+        return !!props.url && props.url.startsWith("/");
     };
 
     return (
@@ -206,8 +207,10 @@ export const ArtifactAndChoice: React.FunctionComponent<{
             `}
         >
             <a
-                href={props.url}
-                target={isInternalUrl() ? undefined : "_blank"}
+                // With no href, a click does nothing (an empty href would reload this page).
+                href={props.url || undefined}
+                target={isInternalUrl() || !props.url ? undefined : "_blank"}
+                aria-disabled={!props.url}
                 rel="noreferrer"
                 className={classes.a}
             >
