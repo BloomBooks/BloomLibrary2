@@ -64,31 +64,195 @@ async function pressBigPlayButtonIfShown(page: Page): Promise<void> {
  */
 export async function turnToFirstWidgetPage(page: Page): Promise<string> {
     const pagesSeen: string[] = [];
-    const nextPageArrow = player(page).locator(".swiper-button-next").first();
     for (;;) {
-        const pageId = await getShownPageId(page);
-        pagesSeen.push(pageId);
+        pagesSeen.push(await getShownPageId(page));
         if ((await shownWidgetIframe(page).count()) > 0)
             return (await shownWidgetIframe(page).getAttribute("src")) ?? "";
-        const atLastPage =
-            !(await nextPageArrow.isVisible()) ||
-            (await nextPageArrow.evaluate((arrow) =>
-                arrow.classList.contains("swiper-button-disabled")
-            ));
-        if (atLastPage)
+        if (await isAtLastPage(page))
             throw new Error(
                 `The book has no widget page; the player showed the pages ${pagesSeen.join(
                     ", "
                 )}`
             );
-        await pressBigPlayButtonIfShown(page);
-        await expect(async () => {
-            await nextPageArrow.click();
-            await expect
-                .poll(() => getShownPageId(page), { timeout: 4000 })
-                .not.toBe(pageId);
-        }).toPass({ timeout: 20_000 });
+        await turnToNextPage(page);
     }
+}
+
+function nextPageArrow(page: Page): Locator {
+    return player(page).locator(".swiper-button-next").first();
+}
+
+async function isAtLastPage(page: Page): Promise<boolean> {
+    const arrow = nextPageArrow(page);
+    return (
+        !(await arrow.isVisible()) ||
+        (await arrow.evaluate((element) =>
+            element.classList.contains("swiper-button-disabled")
+        ))
+    );
+}
+
+/**
+ * Press the player's next-page arrow once, as a reader does, and return when the player shows
+ * the next page. When the player covers the page with its big play button (see
+ * pressBigPlayButtonIfShown), that is pressed first. While the player settles after it opens a
+ * book, it can ignore a click on the arrow, so a click that has not turned the page within a few
+ * seconds is made again; a click that did turn it is never repeated.
+ */
+export async function turnToNextPage(page: Page): Promise<void> {
+    const pageId = await getShownPageId(page);
+    await pressBigPlayButtonIfShown(page);
+    await expect(async () => {
+        await nextPageArrow(page).click();
+        await expect
+            .poll(() => getShownPageId(page), { timeout: 4000 })
+            .not.toBe(pageId);
+    }).toPass({ timeout: 20_000 });
+}
+
+/**
+ * The page number that the page shown now carries (Bloom's data-page-number), or "" for a page
+ * without one, such as the cover.
+ */
+export async function getShownPageNumber(page: Page): Promise<string> {
+    return (await shownPage(page).getAttribute("data-page-number")) ?? "";
+}
+
+/**
+ * Whether the player is playing a talking book's recording now: one of its audio elements is
+ * playing and has moved past its start. This reads the player's state; it hears nothing.
+ */
+export async function isNarrationPlaying(page: Page): Promise<boolean> {
+    return player(page)
+        .locator("body")
+        .evaluate(() =>
+            Array.from(document.querySelectorAll("audio")).some(
+                (audio) => !audio.paused && audio.currentTime > 0
+            )
+        );
+}
+
+/**
+ * How far each of the player's audio elements has played, in seconds. Two readings a moment
+ * apart that are the same show that nothing plays.
+ */
+export async function getNarrationPositions(page: Page): Promise<number[]> {
+    return player(page)
+        .locator("body")
+        .evaluate(() =>
+            Array.from(document.querySelectorAll("audio")).map(
+                (audio) => audio.currentTime
+            )
+        );
+}
+
+function playPauseButton(page: Page): Locator {
+    return player(page).getByRole("button", { name: "PlayPause" });
+}
+
+/**
+ * What the player's play/pause button offers now, by the name of its icon: "Pause" while the
+ * book plays, and another name, such as "Read Aloud", while it does not.
+ */
+export async function getPlayPauseButtonAction(page: Page): Promise<string> {
+    const icon = playPauseButton(page).getByRole("img").first();
+    if ((await icon.count()) === 0) return "";
+    return icon.evaluate(
+        (svg) => svg.querySelector("title")?.textContent ?? ""
+    );
+}
+
+/** Press the player's play/pause button, as a reader does to pause or play the book. */
+export async function pressPlayPause(page: Page): Promise<void> {
+    await playPauseButton(page).click();
+}
+
+/** A box on screen, in the coordinates of the site's own page. */
+export interface ScreenBox {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+/** The text box of the page shown that is too long for its place, which the scrollbar scrolls. */
+function scrolledText(page: Page): Locator {
+    return shownPage(page).locator(".bloom-editable.overflow").first();
+}
+
+/**
+ * Where the scrollbar that bloom-player gives a text box too long for its page shows: the box of
+ * its thumb (NiceScroll's cursor), the box of the page shown, and the box of the text that it
+ * scrolls. Returns undefined when the page shown has no such scrollbar on screen.
+ */
+export async function getShownPageScrollbar(
+    page: Page
+): Promise<{ thumb: ScreenBox; page: ScreenBox; text: ScreenBox } | undefined> {
+    const thumb = player(page)
+        .locator(".nicescroll-cursors")
+        .filter({ visible: true });
+    if ((await thumb.count()) !== 1) return undefined;
+    if ((await scrolledText(page).count()) === 0) return undefined;
+    const thumbBox = await thumb.boundingBox();
+    const pageBox = await shownPage(page).boundingBox();
+    const textBox = await scrolledText(page).boundingBox();
+    if (!thumbBox || !pageBox || !textBox) return undefined;
+    return { thumb: thumbBox, page: pageBox, text: textBox };
+}
+
+/** How far the text that the scrollbar scrolls is scrolled now, in pixels from its top. */
+export async function getShownPageTextScroll(page: Page): Promise<number> {
+    return scrolledText(page).evaluate((text) => text.scrollTop);
+}
+
+/**
+ * Where the player's row of pages stands: the transform of Swiper's wrapper, which moves
+ * whenever a page slides, even part of the way.
+ */
+export async function getPageSlidePosition(page: Page): Promise<string> {
+    return player(page)
+        .locator(".swiper-wrapper")
+        .evaluate((wrapper) => (wrapper as HTMLElement).style.transform);
+}
+
+/**
+ * Drag the thumb of the shown page's scrollbar down by `distance` pixels with the mouse, as a
+ * reader does, while the hand wanders left and right as a hand on a mouse does, and let go.
+ * Swiper takes a sideways mouse drag on a page as a swipe, so the wandering is what would slide
+ * the page. Returns where the row of pages stood (getPageSlidePosition) after each step of the
+ * drag, and then every 100 ms for a second after the mouse lets go, the time that Swiper takes
+ * to finish a swipe that the drag started. Fails when the page shown has no scrollbar.
+ */
+export async function dragShownPageScrollbar(
+    page: Page,
+    distance: number
+): Promise<string[]> {
+    const scrollbar = await getShownPageScrollbar(page);
+    if (!scrollbar)
+        throw new Error("The page that the player shows has no scrollbar");
+    const startX = scrollbar.thumb.x + scrollbar.thumb.width / 2;
+    const startY = scrollbar.thumb.y + scrollbar.thumb.height / 2;
+    const slidePositions: string[] = [];
+    const steps = 12;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    for (let i = 1; i <= steps; i++) {
+        const sideways = (i % 2 === 0 ? -1 : 1) * 60 - i * 8;
+        await page.mouse.move(
+            startX + sideways,
+            startY + (distance * i) / steps,
+            { steps: 3 }
+        );
+        slidePositions.push(await getPageSlidePosition(page));
+    }
+    await page.mouse.up();
+    // Watching for a slide after the mouse lets go takes a span of time: there is nothing to
+    // wait for when, as it should, nothing happens.
+    for (let i = 0; i < 10; i++) {
+        await page.waitForTimeout(100);
+        slidePositions.push(await getPageSlidePosition(page));
+    }
+    return slidePositions;
 }
 
 /** The frame of the widget on the page that the player shows now. */
