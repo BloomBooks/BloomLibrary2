@@ -73,12 +73,15 @@ test("[Test Case ID 721] READ: dragging page 1's scrollbar scrolls its text and 
     await test.step(
         "the scrollbar shows wholly inside page 1, on its right side",
         async () => {
-            const scrollbar = await getShownPageScrollbar(page);
-            expect(
-                scrollbar,
-                "Page 1's long text should have a scrollbar"
-            ).toBeDefined();
-            const { thumb, page: pageBox, text } = scrollbar!;
+            // bloom-player adds the scrollbar once the page has finished sliding in.
+            await expect
+                .poll(() => getShownPageScrollbar(page), {
+                    message: "Page 1's long text should have a scrollbar",
+                })
+                .toBeDefined();
+            const { thumb, page: pageBox, text } = (await getShownPageScrollbar(
+                page
+            ))!;
             expect(thumb.width).toBeGreaterThan(2);
             expect(thumb.height).toBeGreaterThan(5);
             expect(thumb.x).toBeGreaterThanOrEqual(pageBox.x);
