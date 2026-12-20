@@ -73,14 +73,31 @@ async function pressBigPlayButtonIfShown(page: Page): Promise<void> {
  * naming the pages that it went through, when the book ends before a widget page.
  */
 export async function turnToFirstWidgetPage(page: Page): Promise<string> {
+    await turnToFirstPageWith(page, shownWidgetIframe, "widget");
+    return (await shownWidgetIframe(page).getAttribute("src")) ?? "";
+}
+
+/**
+ * Turn the player's pages with its next-page arrow, as turnToFirstWidgetPage does, until it shows
+ * a comprehension quiz (Bloom's Quiz Page, which bloom-player runs as SimpleCheckboxQuiz). Fails,
+ * naming the pages that it went through, when the book ends before a quiz.
+ */
+export async function turnToFirstQuizPage(page: Page): Promise<void> {
+    await turnToFirstPageWith(page, shownQuizAnswers, "comprehension quiz");
+}
+
+async function turnToFirstPageWith(
+    page: Page,
+    part: (page: Page) => Locator,
+    what: string
+): Promise<void> {
     const pagesSeen: string[] = [];
     for (;;) {
         pagesSeen.push(await getShownPageId(page));
-        if ((await shownWidgetIframe(page).count()) > 0)
-            return (await shownWidgetIframe(page).getAttribute("src")) ?? "";
+        if ((await part(page).count()) > 0) return;
         if (await isAtLastPage(page))
             throw new Error(
-                `The book has no widget page; the player showed the pages ${pagesSeen.join(
+                `The book has no ${what} page; the player showed the pages ${pagesSeen.join(
                     ", "
                 )}`
             );
@@ -92,32 +109,76 @@ function nextPageArrow(page: Page): Locator {
     return player(page).locator(".swiper-button-next").first();
 }
 
+/**
+ * Whether the player runs on a touch screen (a test with `hasTouch`). There it hides its page
+ * arrows, and a reader turns the page by swiping it.
+ */
+async function isOnTouchScreen(page: Page): Promise<boolean> {
+    return player(page)
+        .locator("body")
+        .evaluate(() => window.matchMedia("(pointer: coarse)").matches);
+}
+
 async function isAtLastPage(page: Page): Promise<boolean> {
     const arrow = nextPageArrow(page);
-    return (
-        !(await arrow.isVisible()) ||
-        (await arrow.evaluate((element) =>
+    const isDisabled = () =>
+        arrow.evaluate((element) =>
             element.classList.contains("swiper-button-disabled")
-        ))
-    );
+        );
+    if (await isOnTouchScreen(page))
+        return (await arrow.count()) === 0 || (await isDisabled());
+    return !(await arrow.isVisible()) || (await isDisabled());
+}
+
+/** Swipe the page shown toward the left with a finger, as a reader does to turn to the next one. */
+async function swipeToNextPage(page: Page): Promise<void> {
+    const box = await shownPage(page).boundingBox();
+    if (!box) throw new Error("The page that the player shows has no size");
+    const y = box.y + box.height / 2;
+    await slideFinger(page, box.x + box.width * 0.8, y, -box.width * 0.6);
 }
 
 /**
  * Press the player's next-page arrow once, as a reader does, and return when the player shows
- * the next page. When the player covers the page with its big play button (see
- * pressBigPlayButtonIfShown), that is pressed first. While the player settles after it opens a
- * book, it can ignore a click on the arrow, so a click that has not turned the page within a few
- * seconds is made again; a click that did turn it is never repeated.
+ * the next page. On a touch screen, where the player shows no arrows, swipe the page instead.
+ * When the player covers the page with its big play button (see pressBigPlayButtonIfShown), that
+ * is pressed first. While the player settles after it opens a book, it can ignore a click on the
+ * arrow, so a click that has not turned the page within a few seconds is made again; a click that
+ * did turn it is never repeated. The player marks the next page as shown as soon as it starts to
+ * slide in, so this also waits until the page has stopped moving: until then, what is on it is
+ * not where a reader would press.
  */
 export async function turnToNextPage(page: Page): Promise<void> {
     const pageId = await getShownPageId(page);
     await pressBigPlayButtonIfShown(page);
+    const onTouchScreen = await isOnTouchScreen(page);
     await expect(async () => {
-        await nextPageArrow(page).click();
+        if (onTouchScreen) await swipeToNextPage(page);
+        else await nextPageArrow(page).click();
         await expect
             .poll(() => getShownPageId(page), { timeout: 4000 })
             .not.toBe(pageId);
     }).toPass({ timeout: 20_000 });
+    await waitForShownPageToStop(page);
+}
+
+/** Wait until the page shown is in the same place on screen in two readings 100 ms apart. */
+async function waitForShownPageToStop(page: Page): Promise<void> {
+    let lastX: number | undefined;
+    await expect
+        .poll(
+            async () => {
+                const x = (await shownPage(page).boundingBox())?.x;
+                const hasStopped = x !== undefined && x === lastX;
+                lastX = x;
+                return hasStopped;
+            },
+            {
+                message: "The page shown should stop sliding",
+                intervals: [100],
+            }
+        )
+        .toBe(true);
 }
 
 /**
@@ -256,8 +317,17 @@ export async function dragShownPageScrollbar(
         slidePositions.push(await getPageSlidePosition(page));
     }
     await page.mouse.up();
-    // Watching for a slide after the mouse lets go takes a span of time: there is nothing to
-    // wait for when, as it should, nothing happens.
+    slidePositions.push(...(await watchPageSlidePositions(page)));
+    return slidePositions;
+}
+
+/**
+ * Where the row of pages stands (getPageSlidePosition) every 100 ms for a second, the time that
+ * Swiper takes to finish a swipe that a hand started. Watching for a slide takes a span of time:
+ * there is nothing to wait for when, as it should, nothing happens.
+ */
+async function watchPageSlidePositions(page: Page): Promise<string[]> {
+    const slidePositions: string[] = [];
     for (let i = 0; i < 10; i++) {
         await page.waitForTimeout(100);
         slidePositions.push(await getPageSlidePosition(page));
@@ -342,4 +412,213 @@ export async function countPressesThatReachedShownWidget(
         (key) => Number(sessionStorage.getItem(key) ?? "0"),
         kClicksKey
     );
+}
+
+/**
+ * The answers of the comprehension quiz on the page shown now, other than the empty answers that
+ * Bloom keeps on a Quiz Page for more.
+ */
+function shownQuizAnswers(page: Page): Locator {
+    return shownPage(page).locator(".checkbox-and-textbox-choice:not(.empty)");
+}
+
+/** What a reader sees of one answer of a comprehension quiz. */
+export interface QuizAnswer {
+    text: string;
+    /** The book marks this answer as the correct one. */
+    isCorrect: boolean;
+    /** The reader has chosen this answer at some point (the player marks it when they do). */
+    wasChosen: boolean;
+    /** The answer's box is ticked: the player ticks the correct answer once it is chosen. */
+    isTicked: boolean;
+}
+
+/** The answers of the comprehension quiz on the page that the player shows now, in order. */
+export async function getShownQuizAnswers(page: Page): Promise<QuizAnswer[]> {
+    return shownQuizAnswers(page).evaluateAll((answers) =>
+        answers.map((answer) => ({
+            text: (answer.textContent ?? "").replace(/\s+/g, " ").trim(),
+            isCorrect: answer.classList.contains("correct-answer"),
+            wasChosen: answer.classList.contains("wasSelectedAtOnePoint"),
+            isTicked: !!answer.querySelector<HTMLInputElement>("input")
+                ?.checked,
+        }))
+    );
+}
+
+/** A pointing hand: a mouse, or a finger on a touch screen. */
+export type Hand = "mouse" | "finger";
+
+/** Which way a hand wanders across the page. */
+export type Sideways = "left" | "right";
+
+/**
+ * Where to press on an answer and where to let go: inside the answer, so that the browser still
+ * takes it as a click, while the hand wanders sideways as far as the answer allows.
+ */
+async function wanderAcrossAnswer(
+    page: Page,
+    answerIndex: number,
+    direction: Sideways
+): Promise<{ startX: number; endX: number; y: number }> {
+    const box = await shownQuizAnswers(page).nth(answerIndex).boundingBox();
+    if (!box)
+        throw new Error(
+            `Answer ${answerIndex} of the quiz shown has no size on screen; the answers are ${JSON.stringify(
+                await getShownQuizAnswers(page)
+            )}`
+        );
+    const y = box.y + box.height / 2;
+    const margin = 4;
+    const left = box.x + margin;
+    const right = box.x + box.width - margin;
+    return direction === "left"
+        ? { startX: right, endX: left, y }
+        : { startX: left, endX: right, y };
+}
+
+/**
+ * Put one finger down at (x, y), move it sideways by `distance` pixels in three quick steps, and
+ * lift it. Playwright's touchscreen can only tap, so this sends the touch events through the
+ * Chrome DevTools Protocol. The test must run with `hasTouch`. `afterEachMove`, when given, runs
+ * after each step, while the finger is still down.
+ */
+async function slideFinger(
+    page: Page,
+    x: number,
+    y: number,
+    distance: number,
+    afterEachMove?: () => Promise<void>
+): Promise<void> {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+    });
+    for (let i = 1; i <= 3; i++) {
+        await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x: x + (distance * i) / 3, y: y + 1 }],
+        });
+        await afterEachMove?.();
+    }
+    await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+    });
+    await cdp.detach();
+}
+
+/**
+ * Choose answer `answerIndex` of the quiz shown, with the mouse or a finger, as a reader does
+ * whose hand moves a little sideways while it presses: the mouse moves quickly across the answer
+ * between pressing and letting go, and the finger moves 6 pixels, which the browser still takes
+ * as a tap. Swiper takes a quick sideways drag of the mouse or a finger on a page, however short,
+ * as a swipe that turns the page (BL-13999). Returns where the row of pages stood
+ * (getPageSlidePosition) after each step of the move, and then every 100 ms for a second after
+ * the hand let go.
+ */
+export async function chooseShownQuizAnswer(
+    page: Page,
+    answerIndex: number,
+    hand: Hand,
+    direction: Sideways
+): Promise<string[]> {
+    const { startX, endX, y } = await wanderAcrossAnswer(
+        page,
+        answerIndex,
+        direction
+    );
+    const slidePositions: string[] = [];
+    const readPosition = async () => {
+        slidePositions.push(await getPageSlidePosition(page));
+    };
+    if (hand === "mouse") {
+        const steps = 5;
+        await page.mouse.move(startX, y);
+        await page.mouse.down();
+        for (let i = 1; i <= steps; i++) {
+            await page.mouse.move(
+                startX + ((endX - startX) * i) / steps,
+                y + 2
+            );
+            await readPosition();
+        }
+        await page.mouse.up();
+    } else {
+        await slideFinger(
+            page,
+            startX,
+            y,
+            direction === "left" ? -6 : 6,
+            readPosition
+        );
+    }
+    slidePositions.push(...(await watchPageSlidePositions(page)));
+    return slidePositions;
+}
+
+/**
+ * Slide a finger quickly by `distance` pixels on answer `answerIndex` of the quiz shown, too far
+ * for the browser to take it as a tap. Returns where the row of pages stood
+ * (getPageSlidePosition) after each step of the slide, and then every 100 ms for a second after
+ * the finger lifted.
+ */
+export async function slideFingerOnShownQuizAnswer(
+    page: Page,
+    answerIndex: number,
+    direction: Sideways,
+    distance: number
+): Promise<string[]> {
+    const { startX, y } = await wanderAcrossAnswer(
+        page,
+        answerIndex,
+        direction
+    );
+    const slidePositions: string[] = [];
+    await slideFinger(
+        page,
+        startX,
+        y,
+        direction === "left" ? -distance : distance,
+        async () => {
+            slidePositions.push(await getPageSlidePosition(page));
+        }
+    );
+    slidePositions.push(...(await watchPageSlidePositions(page)));
+    return slidePositions;
+}
+
+type SoundLog = { e2ePlayedSounds?: string[] };
+
+/**
+ * Keep the address of every sound that the player starts, in every frame of the page, from the
+ * page's next navigation on; call it before openReadView. takePlayerSounds reads the list. This
+ * reads what the player asks the browser to play; it hears nothing.
+ */
+export async function recordPlayerSounds(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+        const log = (window as unknown) as SoundLog;
+        log.e2ePlayedSounds = [];
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+            log.e2ePlayedSounds!.push(this.currentSrc || this.src);
+            return play.call(this);
+        };
+    });
+}
+
+/**
+ * The addresses of the sounds that the player started since recordPlayerSounds began, or since
+ * the last call of this, which empties the list.
+ */
+export async function takePlayerSounds(page: Page): Promise<string[]> {
+    return player(page)
+        .locator("body")
+        .evaluate(() => {
+            const log = (window as unknown) as SoundLog;
+            const sounds = log.e2ePlayedSounds ?? [];
+            log.e2ePlayedSounds = [];
+            return sounds;
+        });
 }
