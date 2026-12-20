@@ -480,24 +480,28 @@ async function wanderAcrossAnswer(
 /**
  * Put one finger down at (x, y), move it sideways by `distance` pixels in three quick steps, and
  * lift it. Playwright's touchscreen can only tap, so this sends the touch events through the
- * Chrome DevTools Protocol. The test must run with `hasTouch`.
+ * Chrome DevTools Protocol. The test must run with `hasTouch`. `afterEachMove`, when given, runs
+ * after each step, while the finger is still down.
  */
 async function slideFinger(
     page: Page,
     x: number,
     y: number,
-    distance: number
+    distance: number,
+    afterEachMove?: () => Promise<void>
 ): Promise<void> {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Input.dispatchTouchEvent", {
         type: "touchStart",
         touchPoints: [{ x, y }],
     });
-    for (let i = 1; i <= 3; i++)
+    for (let i = 1; i <= 3; i++) {
         await cdp.send("Input.dispatchTouchEvent", {
             type: "touchMove",
             touchPoints: [{ x: x + (distance * i) / 3, y: y + 1 }],
         });
+        await afterEachMove?.();
+    }
     await cdp.send("Input.dispatchTouchEvent", {
         type: "touchEnd",
         touchPoints: [],
@@ -511,7 +515,8 @@ async function slideFinger(
  * between pressing and letting go, and the finger moves 6 pixels, which the browser still takes
  * as a tap. Swiper takes a quick sideways drag of the mouse or a finger on a page, however short,
  * as a swipe that turns the page (BL-13999). Returns where the row of pages stood
- * (getPageSlidePosition) every 100 ms for a second after the hand let go.
+ * (getPageSlidePosition) after each step of the move, and then every 100 ms for a second after
+ * the hand let go.
  */
 export async function chooseShownQuizAnswer(
     page: Page,
@@ -524,21 +529,40 @@ export async function chooseShownQuizAnswer(
         answerIndex,
         direction
     );
+    const slidePositions: string[] = [];
+    const readPosition = async () => {
+        slidePositions.push(await getPageSlidePosition(page));
+    };
     if (hand === "mouse") {
+        const steps = 5;
         await page.mouse.move(startX, y);
         await page.mouse.down();
-        await page.mouse.move(endX, y + 2, { steps: 5 });
+        for (let i = 1; i <= steps; i++) {
+            await page.mouse.move(
+                startX + ((endX - startX) * i) / steps,
+                y + 2
+            );
+            await readPosition();
+        }
         await page.mouse.up();
     } else {
-        await slideFinger(page, startX, y, direction === "left" ? -6 : 6);
+        await slideFinger(
+            page,
+            startX,
+            y,
+            direction === "left" ? -6 : 6,
+            readPosition
+        );
     }
-    return watchPageSlidePositions(page);
+    slidePositions.push(...(await watchPageSlidePositions(page)));
+    return slidePositions;
 }
 
 /**
  * Slide a finger quickly by `distance` pixels on answer `answerIndex` of the quiz shown, too far
  * for the browser to take it as a tap. Returns where the row of pages stood
- * (getPageSlidePosition) every 100 ms for a second after the finger lifted.
+ * (getPageSlidePosition) after each step of the slide, and then every 100 ms for a second after
+ * the finger lifted.
  */
 export async function slideFingerOnShownQuizAnswer(
     page: Page,
@@ -551,13 +575,18 @@ export async function slideFingerOnShownQuizAnswer(
         answerIndex,
         direction
     );
+    const slidePositions: string[] = [];
     await slideFinger(
         page,
         startX,
         y,
-        direction === "left" ? -distance : distance
+        direction === "left" ? -distance : distance,
+        async () => {
+            slidePositions.push(await getPageSlidePosition(page));
+        }
     );
-    return watchPageSlidePositions(page);
+    slidePositions.push(...(await watchPageSlidePositions(page)));
+    return slidePositions;
 }
 
 type SoundLog = { e2ePlayedSounds?: string[] };
