@@ -21,8 +21,7 @@
         "crowdin-dangerous-upload": "crowdin upload --config src/translations/crowdin.yml",
         "crowdin-download": "crowdin download sources --config src/translations/crowdin.yml && crowdin download --config src/translations/crowdin.yml",
         "lint": "eslint \"src/**/!(*.d).ts{,x}\"",
-        "prepare": "husky install",
-        "postinstall": "husky install && shx rm -rf .git/hooks && shx ln -s ../.husky .git/hooks"
+        "prepare": "husky install && node scripts/linkGitHooks.mjs"
     },
     "dependencies": {
         "@contentful/rich-text-react-renderer": "15.22.11",
@@ -149,7 +148,6 @@
         "pretty-quick": "3.1.0",
         "react-select": "3.2.0",
         "rollup-plugin-visualizer": "5.12.0",
-        "shx": "0.3.3",
         "source-map-explorer": "2.5.2",
         "storybook": "8.6.19",
         "temp-dir": "2.0.0",

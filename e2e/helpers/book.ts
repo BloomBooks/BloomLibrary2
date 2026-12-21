@@ -13,19 +13,49 @@ export async function findFirstSearchResult(
     page: Page,
     searchText: string
 ): Promise<string> {
+    return (await findSearchResults(page, searchText, 1))[0];
+}
+
+/**
+ * Search the library for `searchText` from the header's search box, as findFirstSearchResult
+ * does, and return the ids of the first `count` books that the results show, in their order.
+ * The search text may hold the site's facets, such as `feature:widget`. Fails when the results
+ * show fewer books than that.
+ */
+export async function findSearchResults(
+    page: Page,
+    searchText: string,
+    count: number
+): Promise<string[]> {
     await page.goto("/");
     const searchBox = page.getByRole("textbox", { name: "search for books" });
     await searchBox.fill(searchText);
     await searchBox.press("Enter");
-    const firstBook = page.locator("a[href*='/book/']").first();
-    await expect(
-        firstBook,
-        `Searching dev.bloomlibrary.org for "${searchText}" showed no book`
-    ).toBeVisible({ timeout: 30_000 });
-    const href = (await firstBook.getAttribute("href")) ?? "";
-    const bookId = href.match(/\/book\/([^/?#]+)/)?.[1];
-    if (!bookId) throw new Error(`The first search result links to "${href}"`);
-    return bookId;
+    const bookLinks = page.locator("a[href*='/book/']");
+    let bookIds: string[] = [];
+    // The results fill in as the search's query comes back.
+    await expect
+        .poll(
+            async () => {
+                const hrefs = await bookLinks.evaluateAll((links) =>
+                    links.map((link) => link.getAttribute("href") ?? "")
+                );
+                bookIds = [
+                    ...new Set(
+                        hrefs.map(
+                            (href) => href.match(/\/book\/([^/?#]+)/)?.[1] ?? ""
+                        )
+                    ),
+                ].filter((id) => id);
+                return bookIds.length;
+            },
+            {
+                message: `Searching dev.bloomlibrary.org for "${searchText}" should show at least ${count} books`,
+                timeout: 30_000,
+            }
+        )
+        .toBeGreaterThanOrEqual(count);
+    return bookIds.slice(0, count);
 }
 
 /**

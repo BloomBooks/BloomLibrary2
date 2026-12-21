@@ -1,6 +1,6 @@
 import { css } from "@emotion/react";
 
-import React, { useState, useMemo, useEffect, ReactNode } from "react";
+import React, { useState, useMemo, ReactNode } from "react";
 import ReactDOM from "react-dom";
 import { useGetCollection } from "../../model/Collections";
 
@@ -46,7 +46,7 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
     const history = useHistory();
 
     const screens: IScreen[] = useMemo(() => {
-        const x = [
+        const x: IScreen[] = [
             {
                 urlKey: "comprehensionQuestions",
                 label: l10n.formatMessage({
@@ -127,39 +127,41 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
                 defaultMessage: "Overview",
             }),
             component: (p: IStatsPageProps) => <StatsOverviewScreen {...p} />,
+            backgroundColor: kStatsPageGray,
         });
         return x;
     }, [l10n]);
 
-    const screenIndex = props.screen
-        ? screens.findIndex((s) => s.urlKey === props.screen)
-        : 0;
+    // The address says which screen is shown, so that people can bookmark and share it, and the
+    // browser's Back and Forward work. An address whose screen we don't know shows the Overview.
+    const shownScreenIndex = Math.max(
+        props.screen ? screens.findIndex((s) => s.urlKey === props.screen) : 0,
+        0
+    );
+    const showScreen = (index: number) => {
+        const indexOfStats = history.location.pathname.indexOf("/stats");
+        const base = history.location.pathname.substring(0, indexOfStats + 6);
+        history.push({
+            // we don't have "stats/overview", just "stats".
+            pathname: index === 0 ? base : `${base}/${screens[index].urlKey}`,
+            // The date range is in the query string, and the next screen keeps it.
+            search: history.location.search,
+        });
+    };
 
-    const [currentScreenIndex, setCurrentScreenIndex] = useState(screenIndex);
-    const [screenBackgroundColor, setScreenBackgroundColor] = useState("white");
+    // What the screen that is shown last told us: how to export its data, if it has any, and
+    // whether it is still waiting for its data. A screen tells us as soon as it is shown; until
+    // then, what we hold is the screen before it's, which says nothing about this one.
+    const [registered, setRegistered] = useState<{
+        screenIndex: number;
+        exportDataFn: ExportDataFn | undefined;
+        waiting: boolean;
+    }>();
+    const registeredByShownScreen =
+        registered?.screenIndex === shownScreenIndex ? registered : undefined;
+    const exportDataFn = registeredByShownScreen?.exportDataFn;
+    const waiting = registeredByShownScreen?.waiting ?? true;
 
-    // update the URL to reflect navigation within the stats screen so that people can bookmark and share URLs.
-    useEffect(() => {
-        if (history) {
-            const indexOfStats = history.location.pathname.indexOf("/stats");
-            const base = history.location.pathname.substring(
-                0,
-                indexOfStats + 6
-            );
-            const newUrl =
-                currentScreenIndex < 1 // couldn't make sense of the url (-1) or just the overview screen (0)
-                    ? base // we don't have "stats/overview", just "stats".
-                    : `${base}/${screens[currentScreenIndex].urlKey}`;
-            if (newUrl !== history.location.pathname) {
-                history.push(newUrl);
-            }
-        }
-    }, [currentScreenIndex, screens, history]);
-
-    const [exportDataFn, setExportDataFn] = useState<
-        ExportDataFn | undefined
-    >();
-    const [waiting, setWaiting] = useState(true);
     const [dateRange, setDateRange] = useDateRangeQueryParam();
 
     // this will normally be undefined. It gets defined if there is an svg we want to make downloadable
@@ -226,12 +228,9 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
                             }
                         `}
                         native
-                        value={currentScreenIndex}
-                        onChange={(e) => {
-                            // clear the export function when we switch screens. Let the screen call us back with the new function
-                            setExportDataFn(undefined);
-                            setCurrentScreenIndex(e.target.value as number);
-                        }}
+                        value={shownScreenIndex}
+                        // a native select's value is a string
+                        onChange={(e) => showScreen(Number(e.target.value))}
                         inputProps={{
                             name: "age",
                             id: "age-native-simple",
@@ -298,7 +297,8 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
                             width: 100%;
                             overflow-x: auto;
                             border-radius: 5px;
-                            background-color: ${screenBackgroundColor};
+                            background-color: ${screens[shownScreenIndex]
+                                .backgroundColor ?? "white"};
                         `}
                     >
                         <div
@@ -308,19 +308,18 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
                                 //background-color: white; // this is important for image export, else it's transparent which will confuse people
                             `}
                         >
-                            {screens[currentScreenIndex].component({
+                            {screens[shownScreenIndex].component({
                                 collection,
                                 dateRange,
                                 registerExportDataFn: (
                                     fn: ExportDataFn | undefined,
                                     waiting: boolean
-                                ) => {
-                                    // this double function is to keep react's use state thing from *running* the function,
-                                    // which is wants to do!
-                                    setExportDataFn(() => fn);
-                                    setWaiting(waiting);
-                                },
-                                setBackgroundColor: setScreenBackgroundColor,
+                                ) =>
+                                    setRegistered({
+                                        screenIndex: shownScreenIndex,
+                                        exportDataFn: fn,
+                                        waiting,
+                                    }),
                             })}
                         </div>
                     </div>
@@ -336,7 +335,7 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
                             onClick={() => {
                                 svgForDownloading.setAttribute(
                                     "title",
-                                    `${props.collectionName}-${screens[currentScreenIndex].label}`
+                                    `${props.collectionName}-${screens[shownScreenIndex].label}`
                                 );
                                 const svgsaver = new SvgSaver();
                                 svgsaver.asSvg(svgForDownloading);
@@ -356,7 +355,7 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
                         onClick={() => {
                             downloadAsPng(
                                 document.getElementById("screen")!,
-                                screens[currentScreenIndex].label + ".png",
+                                screens[shownScreenIndex].label + ".png",
                                 3
                             );
                         }}
@@ -374,7 +373,7 @@ export const CollectionStatsPage: React.FunctionComponent<ICollectionStatsPagePr
                         <Button
                             onClick={() =>
                                 exportCsv(
-                                    screens[currentScreenIndex].label,
+                                    screens[shownScreenIndex].label,
                                     exportDataFn
                                 )
                             }
