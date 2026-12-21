@@ -6,6 +6,18 @@ do: search, open a book, sign in, use the grid. They are where Bloom Library's m
 
 ## What they run against
 
+A test runs the site against one of two things:
+
+- **dev.bloomlibrary.org's servers**, as described below. Use them when the test is about what the
+  real services do: which books a Parse query finds, signing in, saving a change, the harvester's
+  files.
+- **The fake library** (see "The fake library" below), which answers every request to Parse,
+  Contentful, S3 and the Bloom API's reading statistics from data that the test declares. Use it when the test is about what a page
+  does with the data, such as how a collection with a given layout and settings shows its books.
+  Such a test needs no password, and no network beyond the local dev server.
+
+### dev.bloomlibrary.org
+
 The tests run the site in Vite's dev server (port 5175) and open it as `http://dev.localhost:5175`.
 The site picks its database from its hostname (`getDataSourceForHostname` in
 `src/connection/DataSource.ts`): a hostname that starts with `dev` uses dev.bloomlibrary.org's parse
@@ -26,6 +38,109 @@ in `helpers/book.ts` or `giveNextGridPageTags` in `helpers/grid.ts`. Each change
 answer in the browser and writes nothing to the server. What the server itself works out, such as
 which books a filter finds, has to come from dev's own books.
 
+### Books that a test makes on dev
+
+A test that needs a book in a particular state (owned by the signed-in user, harvested, or with a
+harvest that failed in a particular way) makes it, rather than uploading one from Bloom and waiting
+for dev's harvester. The `devBooks` fixture in `fixtures.ts` writes the book's record on dev's parse
+server, signed in as the test account, or as another of the accounts below when the test names one
+as the book's owner (as any user may write a book of their own), and deletes
+every book that the test made when the test ends, whether it passed or not. Before a test makes
+books as an account, the fixture also deletes any of that account's books that a stopped run left
+behind (books that it made more than half an hour earlier). Every made book's title starts with "E2E test book", unless
+the test gives it another, and its record's `updateSource` is "BloomLibrary2 e2e test". Dev's
+harvester leaves a made book alone: the book stays out of circulation until its record is filled
+in, and then claims a harvester version that no harvester has reached, so the state that the test
+set is the one that the site sees.
+
+The site and its servers then treat the book as any other, so the site's own code runs. A made book
+gets its files in one of two ways:
+
+- **Borrowed from a harvested book.** `devBooks.findHarvestedBookWithPdf()` finds a book on dev that
+  the harvester processed, that has the PDF that Bloom uploads, and that none of the test
+  accounts (this suite's or BloomDesktop's) uploaded. `devBooks.make({ filesFrom: thatBook, ... })` points the made book at its files,
+  so that its thumbnail, PDF and READ view are real. `missingFontNotice.e2e.ts` does this.
+- A made book can carry tags (`devBooks.make({ tags: [...] })`), such as
+  `bookshelf:e2e-test-bookshelf`, which puts it on the collection editor's bookshelf.
+- **Served by the test.** A book whose `baseUrl` is `testBookBaseUrl(bookInstanceId)` names a
+  folder on S3 that holds nothing, and `serveTestBook` in `helpers/harvestedFiles.ts` answers the
+  browser's requests for its harvested files from a book in `testBooks/`. Use this when no book on
+  dev has what the test needs, such as the links in `testBooks/links` or the quiz in `testBooks/quiz`. `readViewLinks.e2e.ts` does
+  this.
+
+Making a book needs its owner's password, like signing in does: without it, the test is skipped
+on a developer's machine and fails on CI.
+
+### What the Bloom API answers the suite's site
+
+The Bloom API (api.bloomlibrary.org) lets only the site's own origins read its answers, so it
+refuses the suite's `dev.localhost` site. A question that the site asks the API with the user's
+token, such as which rights the user has on a book, therefore fails in the suite, and the site acts
+as if the user had none. A test that needs the API's answer about a book's permissions calls
+`letSiteAskBloomApiAboutPermissions(context)` in `helpers/bloomApi.ts`, which sends that question
+to the API from the test's own process and hands the API's real answer to the page.
+
+## The fake library
+
+A test that asks for the `fakeLibrary` fixture runs the site with no real server behind it. The
+test declares the collections, books and languages that the library holds, with the builders in
+`fakeLibrary/data.ts`, and the fixture answers every request that the browser makes to Parse,
+Contentful, the books' files on S3 and the Bloom API's reading statistics from that data, using
+Playwright's routing. The site's code
+does not change and cannot tell the difference.
+
+```ts
+test("...", async ({ page, fakeLibrary }) => {
+    const english = fakeLanguage("en", "English");
+    fakeLibrary.add({
+        collections: [
+            fakeCollection({
+                urlKey: "my-test-collection",
+                layout: "by-language",
+                filter: { tag: "bookshelf:my-test-collection" },
+            }),
+        ],
+        books: [
+            fakeBook({
+                title: "Cat",
+                languages: [english],
+                tags: ["bookshelf:my-test-collection"],
+            }),
+        ],
+    });
+    await openCollectionPage(page, "my-test-collection");
+    ...
+});
+```
+
+- **The builders fill in what the test does not care about.** `fakeBook` makes a harvested book in
+  circulation, with its own image hash, eight pages, and a `createdAt` one minute after the book
+  made before it (so the last book made is the newest). The language table holds the languages
+  that the books are in, and gives each the number of books in it unless the test gave
+  `fakeLanguage` a `usageCount`. The tag table holds every tag of every book, as the real one does.
+- **Contentful's answers have Contentful's own format**, copied from real answers: the entries,
+  with the entries and assets that they link to in `includes`. Every fake space also holds the
+  collection layouts and the default banners. (`fakeLibrary/contentfulQuery.ts`)
+- **Parse's queries are run, not canned.** The fake applies each query's `where` (and `count`,
+  `limit`, `skip`, `order`, `include`, `keys`) to the declared records, so a page's book query, its
+  count query and the language list agree, whatever the page asks. It supports the operators that
+  the site sends; a query with another one fails the test and names it, and that is the place to
+  add it. `fakeLibrary/parseQuery.test.ts` tests it. (`fakeLibrary/parseQuery.ts`)
+- **The reading statistics are the rows that the test declares** for each endpoint
+  (`readingStats` in `fakeLibrary.add`, with builders such as `fakeDailyReaderSessions`, `fakeCityReads` and
+  `fakeBookReadingStats`), in the API's own format. The fake answers each endpoint with its rows
+  whatever the filter; an endpoint with none declared answers with no rows.
+- **A request that the fake cannot answer fails the test**, which lists its URL and the reason: an
+  unknown Parse class or operator, a Contentful query parameter, a book file other than a
+  thumbnail, any write, and any request to another server. So a page that starts depending on
+  something new is noticed, rather than becoming flaky. Requests for analytics, error reporting
+  and web fonts are blocked without failing the test.
+- **The fake never reads or writes the real servers.** In particular, nothing a test declares
+  reaches production's or dev's Contentful or Parse.
+
+To find out what a page asks for before testing it on the fake library, record its requests
+against dev (Playwright's `page.on("requestfinished")`), and give the fake whatever it lacks.
+
 ## Running them
 
 ```sh
@@ -42,14 +157,21 @@ trace and screenshot in `test-results/`; open the trace with
 want to keep its evidence (`pnpm test:e2e --output <folder>`), since every run empties the one it
 writes to.
 
-### The test account's password
+### The test accounts' passwords
 
-Tests that sign in do so as `e2e-tester@example.org`, an ordinary account with no role on dev, the
-same one that BloomDesktop's end-to-end tests use. Its password is in the environment variable
-`BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD`: set it in your User environment from the team's password
-manager. Without it, those tests are skipped on your machine. On CI it is the BloomBooks
-organization secret of the same name, and a run without it fails those tests, so that a missing
-secret is seen.
+Tests that sign in do so as one of these accounts on dev, the same ones that BloomDesktop's
+end-to-end tests use (`helpers/account.ts`):
+
+| Account | Role on dev | Its password's environment variable |
+| --- | --- | --- |
+| `e2e-tester@example.org` (`tester`) | none: an ordinary user. Most tests use it. | `BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD` |
+| `e2e-moderator@example.org` (`moderator`) | moderator, which Bloom Library also calls staff | `BLOOM_E2E_MODERATOR_BLORG_PASSWORD` |
+| `e2e-collection-editor@example.org` (`collectionEditor`) | editor of the Contentful collection of the bookshelf `e2e-test-bookshelf` | `BLOOM_E2E_COLLECTION_EDITOR_BLORG_PASSWORD` |
+
+Set each password in your User environment from the team's password manager. Without one, the tests
+that sign in as that account are skipped on your machine. On CI each is the BloomBooks organization
+secret of the same name, which `.github/workflows/e2e.yml` passes to the tests, and a run without it
+fails those tests, so that a missing secret is seen.
 
 ## CI
 
@@ -64,11 +186,12 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 1. Name the file `<what it checks>.e2e.ts` in this folder. (`.e2e.ts`, not `.spec.ts` or
    `.test.ts`, which Vitest would try to run.)
 2. Import `test` and `expect` from `./fixtures`, never from `@playwright/test`, so that the guard
-   against production runs for your test.
+   against production runs for your test, and so that it can ask for `fakeLibrary` or `devBooks`.
+   Decide which it runs against (see "What they run against").
 3. For a manual test case, put the case's number, title and Notion link in a comment at the top, and
    check each of its "Verify" lines.
-4. Go through the site as a person does (clicks, typing) for the steps, and check the result from
-   what the page shows. Where what it should show depends on dev's data, work it out from the data
+4. Go through the site as a person does (clicks, typing) for the steps, through the helpers (see
+   "Every step is a helper call"), and check the result from what the page shows. Where what it should show depends on dev's data, work it out from the data
    that the server sent (`withGridQuery` in `helpers/grid.ts` gives a grid's page of books).
 5. Do not wait for a fixed time. Wait for what the page will show (`expect(...).toBeVisible()`,
    `expect.poll(...)`) or for the response that brings it (`page.waitForResponse`).
@@ -76,19 +199,99 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
    fail with a message that says what went wrong. Then put the code back.
 7. Run it at least three times in a row: `pnpm test:e2e <file> --repeat-each 3`.
 
+## Every step is a helper call
+
+This suite will grow to many tests. It stays maintainable only if the knowledge of how to do each
+thing on Bloom Library's pages lives in exactly one place. A test says what happens; the helpers in
+`helpers/` say how.
+
+A test spells out nothing that is not the behavior it measures. If a test has to open a language's
+card on the way to what it checks, it calls `openCollectionCard(...)`; it does not find the card,
+click it and wait for the next page. When the page changes how that works, one helper changes, and
+every test that opens a card keeps working. The same holds for the step that is under test.
+
+### When you write a test
+
+1. **Look for the helper before you write a step.** There is one module per kind of page (see the
+   Helpers table below). Read the header comment of the module for your page, then search the
+   folder for the concept.
+2. **If a helper nearly fits, extend it.** Add a parameter or an option. Do not copy the helper
+   into your test and change one line.
+3. **If no helper exists, write one in `helpers/`, in the same PR.** Put it in the module for its
+   page, or start a module when the page is new. Do this even when yours is the only test that
+   needs it today.
+4. **Selectors, API paths and the site's quirks live only in helpers.** A test contains no CSS
+   selector, no address of a server's API, and no retry loop of its own. To read the page's state
+   for an assertion, call a reading helper such as `getBookRows`, and assert on it with
+   `expect.poll`, since the page fills in as its queries come back.
+5. **A sequence that appears twice is a helper.** Two tests, or two places in one test, that do
+   the same three lines get one function. This includes sequences that only build a start state.
+6. **A repeated expected value gets a name.** When the same literal appears more than twice in a
+   file, make it a constant or a small builder at the top of the file.
+7. **A function in a test file is fine only for that file's own knowledge**, such as the shape of
+   the one collection the file builds. The moment it encodes how to drive the site, it moves to
+   `helpers/`.
+
+### What a helper must do
+
+- **Named for the user's intent, in the words the page uses.** `openCollectionCard`,
+  `getBookRows`; not `clickThirdLink`.
+- **Takes `page` first, then what varies.** Nothing test-specific inside: no book titles, no
+  language lists, no counts baked in.
+- **Waits for its own result before it returns.** `openCollectionCard` returns when the card's
+  page shows its collection. A caller never adds a wait after a helper call.
+- **Fails with a message that names what the page offered instead.** When the card asked for is
+  not there, the error lists the cards that are.
+- **Carries a doc comment** that says which user action it stands for, and names any quirk it
+  absorbs.
+- **Never sleeps for a fixed time.**
+
+### Layers
+
+Dependencies point down only:
+
+1. **Fixtures and the fake library**: `fixtures.ts`, `devSite.ts`, `fakeLibrary/`. They set up
+   what a test runs against.
+2. **One module per kind of page** in `helpers/`, such as `collectionPage.ts` and `grid.ts`.
+3. **Tests**, which call helpers and builders, and nothing lower.
+
+### When you change a helper, or a page that a helper drives
+
+Search the tests for the helper's name and run every test that calls it before you open the PR.
+When you change markup that a helper reads, update the helper in the same PR.
+
 ## Helpers
 
 | File | What it has |
 | --- | --- |
 | `devSite.ts` | The suite's address (`dev.localhost:5175`), and each data source's parse server. |
-| `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books. |
-| `helpers/account.ts` | `signInAsTestAccount(page)`, which signs in through the user menu and FirebaseUI's email form, and skips the test when the password is not set. |
-| `helpers/book.ts` | `findFirstSearchResult(page, text)`, a book's id; `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
+| `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books, and the `devBooks` fixture: `make(state, owner?)`, which writes a book on dev in that state, owned by `tester` or the account named, and deletes it after the test, and `findHarvestedBookWithPdf()`. |
+| `helpers/account.ts` | `signInAs(page, account)`, which signs in as one of the test accounts through the user menu and FirebaseUI's email form, and skips the test when its password is not set; `signInAsTestAccount(page)` for `tester`; `kCollectionEditorBookshelf`. |
+| `fakeLibrary/` | The fake library (see "The fake library" above): `data.ts`, its builders `fakeLanguage`, `fakeBook`, `fakeCollection`, and the reading statistics rows `fakeDailyReaderSessions`, `fakeCityReads`, `fakeBookReadingStats`; `fakeLibrary.ts`, which answers the browser's requests; `parseQuery.ts` and `contentfulQuery.ts`, which run a query on the declared data. `fixtures.ts` gives it to a test as `fakeLibrary`. |
+| `helpers/bloomApi.ts` | `letSiteAskBloomApiAboutPermissions(context)`, which lets the page get the Bloom API's answer about a book's permissions. |
+| `helpers/book.ts` | `findFirstSearchResult(page, text)`, a book's id; `findSearchResults(page, text, count)`, the ids of the first books that a search shows (the text may hold facets, such as `feature:widget`); `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
+| `helpers/collectionPage.ts` | A collection's page: `openCollectionPage(page, urlKey)`; `getBookRows(page)`, each row's heading and book titles; `getAllBookTitles(page)`; `getBooksAndLanguagesCount(page)`, the banner's "N books in M languages"; `getCollectionCards(page)`, each card's label and book count (a by-language-cards page's languages); `openCollectionCard(page, label)`. |
+| `helpers/devBooks.ts` | What `devBooks` uses: signing in to dev's parse server as the test account, and writing, finding and deleting books there. |
+| `helpers/harvestedFiles.ts` | `testBookBaseUrl(bookInstanceId)`, a `baseUrl` that names an empty folder; `serveTestBook(context, book)`, which answers the browser's requests for that book's harvested files from a book in `testBooks/`; `kTestBookShow`, the `show` field of such a book. |
+| `helpers/readView.ts` | A book's READ view, in bloom-player: `openReadView(page, bookId)`, which presses READ on the book's page; `getShownPageId(page)`, the page that the player shows; `turnToFirstWidgetPage(page)`, which turns pages until one holds a widget and returns the widget's address; `getShownWidgetLoadStatus(page)`, the HTTP status of the widget's index.html; `countShownWidgetElements(page)`; `clickShownWidget(page)`, which clicks the middle of the widget, and `countPressesThatReachedShownWidget(page)`, the presses that the widget's own window saw since; `turnToFirstQuizPage(page)`, which turns pages until one holds a comprehension quiz; `turnToNextPage(page)`, which swipes the page on a touch screen (a test with `hasTouch`), where the player shows no arrows, and waits until the next page stops sliding; `getShownPageNumber(page)`; `isNarrationPlaying(page)` and `getNarrationPositions(page)`, which read a talking book's audio elements (they hear nothing); `getPlayPauseButtonAction(page)` and `pressPlayPause(page)`; `getShownPageScrollbar(page)`, where the scrollbar of a page's long text shows; `getShownPageTextScroll(page)`; `getPageSlidePosition(page)`, where the row of pages stands; `dragShownPageScrollbar(page, distance)`, which drags that scrollbar with a wandering hand and returns where the row of pages stood meanwhile; `getShownQuizAnswers(page)`, each answer of the quiz shown, whether it is the correct one, chosen and ticked; `chooseShownQuizAnswer(page, index, hand, direction)`, which chooses an answer with the mouse or a finger that moves a little sideways, and `slideFingerOnShownQuizAnswer(page, index, direction, distance)`, a slide too long for a tap, each returning where the row of pages stood for a second after; `recordPlayerSounds(page)`, before `openReadView`, and `takePlayerSounds(page)`, the sounds that the player started since (it hears nothing). |
+| `helpers/statsPage.ts` | A collection's statistics page: `openStatsPage(page, urlKey, screen?)`; `startOpeningStatsPage`, which does not wait for statistics; `chooseStatsScreen(page, label)`; `getChosenStatsScreen(page)`; `expectStatsScreenToShow(page, text)`; `goBackInStatsPage(page)`; `chooseReaderSessionsGrouping(page, choice)`; `chooseStatsStartDay(page, day)`; `isDateRangePickerOpen(page)`; `getStatsScreenBackground(page)`; `waitForStatsShown(page)`; `watchStatsRequests(page)`, which keeps the filter of each request that the page sends to each reading statistics endpoint; `holdStatsAnswers(page)`, which holds back the statistics until released; `waitForBookCountQuery(page)`. |
+| `helpers/googleTranslate.ts` | Translating the site as a person does with Google Translate: `translateWithGoogle(page, languageCode)`, which loads Google's own translator (`element.js`) into the page and has it translate, and skips the test when Google does not (its test needs `test.use({ bypassCSP: true })`); `imitateGoogleTranslate(page, languageCode, dictionary)`, which replaces the page's text nodes as Google does, with no server; `countTranslatedText(within)`. |
 | `helpers/grid.ts` | `withGridQuery(page, action)`, which returns the page of books that the grid's next query brought; `giveNextGridPageTags(page, tags)`, which gives the first books of that page those tags; `getColumnValues(page, heading)`, each row's book id and its cell in that column; `chooseColumnFilter(page, heading, choice)`; `getMatchingBooksCount(page)`; `expectColumnShown(page, heading)`. |
 
 ## The tests
 
 | File | Manual test case |
 | --- | --- |
+| `downloadForEditingPermissions.e2e.ts` | 108, Download for Editing Permissions |
+| `libraryWidgets.e2e.ts` | 539, Library Widgets Still Function: a couple of dev's widget books, found by search, in READ |
 | `titleLineBreaks.e2e.ts` | 217, Enter & Shift-Enter in Title → Spaces on blorg |
 | `gridLevel.e2e.ts` | 732, Level Column and Filter on the Grid |
+| `myBooksPermission.e2e.ts` | 107, My Books Permission Notice |
+| `missingFontNotice.e2e.ts` | 140, Unknown Font Harvest Fails |
+| `readViewLinks.e2e.ts` | 832, Navigation Buttons and Hyperlinks: its Bloom Library sections (Harvester, Reharvest an Older Book) |
+| `googleTranslate.e2e.ts` | 694, BL-15339 - Google Translate on blorg: the site browsed while an imitation of Google Translate replaces its text nodes, and again while Google's own translator translates it (skipped when Google does not translate); Chrome's own Translate menu stays for a person |
+| `staffControlsTags.e2e.ts` | 695, BL-15324 - Staff Controls tag save |
+| `readScrollWithoutSlide.e2e.ts` | 721, Pages Don't Slide While Scrolling: dev's "1 - Beginning with God Landscape" in READ, opened by its id since dev's copy is out of circulation |
+| `readQuizAnswers.e2e.ts` | 747, Comprehension Buttons Navigate Page: a quiz served from `testBooks/quiz` in READ, answered with the mouse and a finger on an emulated touch screen; Bloom Reader and real phones and tablets stay for a person |
+| `byLanguageGroups.e2e.ts` | none: a collection's by-language rows and by-language cards, on the fake library (BL-17487) |
+| `statsRequests.e2e.ts` | none: how often a collection's statistics page asks for reading statistics, and that it is not rebuilt when its address changes, on the fake library (BL-17534) |
