@@ -1,0 +1,293 @@
+# What Bloom Library does, and which tests check it
+
+This is the list of Bloom Library's behaviors in the scope of the end-to-end tests: browsing (the
+home page, collections, search, languages, book pages, reading a book), book settings (what an
+owner, a collection editor or a moderator can view and change about a book, and the sign-in that
+this takes) and downloads. It says which test checks each behavior today, so that "complete" has a
+meaning: every row that is worth a test has one.
+
+A pull request that adds or changes a test updates the rows that the test checks. Each area below
+is small enough for one worker to test in one pull request.
+
+## How to read a row
+
+- **Behavior**: what a user sees or can do, in one sentence. A row marked "(?)" is one where a
+  test may not be worth having; "Rows where a test may not be worth it", below, says why.
+- **State**: `tested` (a test checks the whole behavior), `partly` (a test checks part of it, or
+  checks it only in one case or one layout), or `none`.
+- **Test now**: the end-to-end test (`e2e/<file>`: what it asserts), and any unit test that
+  already covers the behavior well enough. A unit test is named with its path from `src/`.
+- **Cost**: what a mistake there would cost users: `high` (people cannot find, read or get books,
+  or a person's change or a book is lost), `medium` (a page is wrong or confusing, with a way
+  around it), `low` (cosmetic, or seen by few people).
+- **Backend**: whether the behavior depends on what a server works out, and which planned move
+  touches it:
+  - `books`: which books a query finds, their order or counts, a book's record, saving it. The
+    move of the book data from Parse to Supabase touches it (draft pull request 621, branch
+    `SupabaseMigration`).
+  - `functions`: an answer of api.bloomlibrary.org (permissions, deleting a book, reading
+    statistics). The move of the functions from Azure to Supabase touches it (BL-16557; draft
+    pull requests 19, 20 and 21 of BloomBooks/bloom-core-supabase).
+  - `sign-in`: Firebase, then Parse's login and roles. Pull request 621 keeps these on Parse
+    ("mixed mode") until the backend's auth milestone, which will touch them.
+  - `page`: only what the page does with data that it has (from Contentful, the URL, the
+    browser or the book's files). Neither move touches it, though a test may still need books to
+    show.
+- **Sources**: the files behind the behavior, under `src/`.
+
+## Home page, header and footer
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| The home page shows the "Read" collection from Contentful: its banner and its rows of child collections and books. | partly | `googleTranslate.e2e.ts` opens it and waits for the language cards; nothing checks the rows | high | books | `components/CollectionPage.tsx`, `model/Collections.tsx` |
+| The language chooser on the home page shows a card for each language with books, ordered by how many books it has, with the book count on each card. | partly | `googleTranslate.e2e.ts` opens a language card; nothing checks the order or the counts | high | books | `components/LanguageGroup.tsx`, `components/LanguageCard.tsx`, `connection/LibraryQueryHooks.ts` (`useGetCleanedAndOrderedLanguageList`) |
+| Typing in "Find Books By Language" narrows the cards to languages whose name, English name or code matches, and says so when none does. | none | | medium | page | `components/LanguageGroup.tsx` |
+| A language whose code has several records with different names shows one card (the records are merged). | none | | medium | books | `model/Language.ts` (`getCleanedAndOrderedLanguageList`) |
+| The header's tabs (Read, Resources, About) and logo go to their pages, and the tab of the current page is shown as chosen. | partly | `googleTranslate.e2e.ts` clicks Read | medium | page | `components/header/Header.tsx`, `components/pages/ThemeForLocation.tsx` |
+| The footer's links (Support, Downloads, Grids, Terms of Use, Privacy Policy, Donate) go to their pages. (?) | none | | low | page | `components/Footer.tsx` |
+| A collection page under Resources ("create") gets the Resources theme and tab. | none | | low | page | `components/pages/ThemeForLocation.tsx` |
+| An address that matches no collection or page shows "page not found". | none | | medium | page | `components/PageNotFound.tsx`, `components/CollectionPage.tsx` |
+
+## Search
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| Typing words in the search box and pressing Enter shows "Books matching …" with the books whose titles contain the words, in that order. | partly | `libraryWidgets.e2e.ts` and `titleLineBreaks.e2e.ts` search (through `helpers/book.ts`) and take the results; nothing checks which books match | high | books | `components/SearchBox.tsx`, `model/Collections.tsx` (`makeVirtualCollectionForSearch`) |
+| A search with no match says that nothing matched. | none | | medium | books | `components/NoSearchResults.tsx`, `components/CollectionSubsetPage.tsx` |
+| "Search Deeper" searches the words in every field that the search indexes, not only titles, and is offered only after a plain search. | none | | medium | books | `components/SearchDeeper.tsx`, `connection/LibraryQueryHooks.ts` |
+| A search with facets (`topic:`, `level:`, `feature:`, `language:`, `uploader:`, `publisher:`, `originalPublisher:`, `copyright:`, `license:`, `country:`, `branding:`, `title:`, quoted values) finds the books that match each facet. | partly | `libraryWidgets.e2e.ts` searches `feature:widget`; unit: `connection/SplitString.test.ts` and `connection/LibraryQueryHooksFast.test.ts` check the query that a facet builds, and `connection/LibraryQueryHooks.test.ts` runs such queries on a Parse unit-test server | high | books | `connection/LibraryQueryHooks.ts` (`splitString`, `constructParseBookQuery`) |
+| Searching a language's name (or "Chinese") opens that language's page instead of a list of books. | partly | unit: `model/SpecialSearch.test.ts` | medium | books | `model/SpecialSearch.ts` |
+| Searching a feature's name, or a special word such as "covid", opens its collection. | partly | unit: `model/SpecialSearch.test.ts` | low | page | `model/SpecialSearch.ts` |
+| Clearing the search box and pressing Enter cancels the search. | none | | low | page | `components/SearchBox.tsx` |
+| The breadcrumbs of a search page show the collection that it searched in and the search, and each goes back to its page. | none | | low | page | `components/Breadcrumbs.tsx` |
+
+## Collection pages
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| A collection's page shows its banner from Contentful: title, description, picture and the picture's credits. | none | | medium | page | `components/banners/*`, `components/CollectionPage.tsx` |
+| The banner says how many books the collection has, counting each book once and leaving out drafts, books out of circulation and rebranded duplicates. | partly | `byLanguageGroups.e2e.ts` checks the "N books in M languages" of a by-language collection on the fake library | high | books | `components/BookCount.tsx`, `connection/LibraryQueryHooks.ts` (`useGetBookCount`) |
+| A collection lists only its books (its filter), and never drafts or books out of circulation. | partly | `byLanguageGroups.e2e.ts` leaves out a book that is not on the collection's bookshelf, on the fake library | high | books | `connection/LibraryQueryHooks.ts` (`constructParseBookQuery`) |
+| A collection with the default (by-topic) layout shows a row of books for each topic. | none | | high | books | `components/ByTopicsGroups.tsx`, `components/CollectionLayout.tsx` |
+| A by-level collection shows a row of books for each level, set or computed. | none | | medium | books | `components/ByLevelGroups.tsx` |
+| A by-language collection shows a row for each language, sorted by the language's name, with picture books last. | tested | `byLanguageGroups.e2e.ts` (fake library) | high | books | `components/ByLanguageGroups.tsx` |
+| A by-language row shows a book only once when the library has near-duplicates of it, and a feature's collection shows a book only in the rows of the languages that have the feature, or, when it has the feature in none of them, in the row of its PDF language or else its first language. | tested | `byLanguageGroups.e2e.ts` (fake library) | medium | books | `components/ByLanguageGroups.tsx`, `model/DuplicateBookFilter.ts` |
+| A by-language-cards collection shows a card for each language with its number of books, and a card opens that language's books (by topic or by level, as the layout says). | tested | `byLanguageGroups.e2e.ts` (fake library); unit: `components/ByLanguageCards.test.ts` (filters) | high | books | `components/ByLanguageCards.tsx` |
+| An all-books collection shows all its books in one group, and a no-books collection shows none. | none | | medium | books | `components/CollectionLayout.tsx`, `components/BookCardGroup.tsx` |
+| A collection's books are in the order that it sets: newest first, by title with numbers by value, or by title after a leading number. | partly | `byLanguageGroups.e2e.ts` checks each order in by-language rows; unit: `connection/sorting.test.ts` | medium | books | `connection/sorting.ts`, `connection/LibraryQueryHooks.ts` |
+| A collection's child collections show as a row of cards, in Contentful's order, and a card opens its collection under the parent's breadcrumbs. | none | | high | page | `components/CollectionPage.tsx`, `components/CardGroup.tsx`, `components/CollectionCard.tsx`, `components/Routes.tsx` (`getUrlForTarget`) |
+| A row of books that has more than it shows ends with a "More" card, which opens all the row's books. | none | | high | books | `components/BookGroup.tsx`, `components/MoreCard.tsx`, `components/CollectionSubsetPage.tsx` |
+| A collection whose filter is on its child collections only lists the books of its children, and one with no filter anywhere lists none. | partly | unit: `connection/LibraryQueryHooksFast.test.ts` (`getFilterForCollectionAndChildren`), `components/ByLanguageCards.test.ts` | medium | books | `model/Collections.tsx` (`getFilterForCollectionAndChildren`) |
+| A collection with a BloomPUB bundle, a Bloom source bundle or an Alpha Tiles app offers a button that downloads it. | none | | medium | page | `components/banners/DownloadBundleButton.tsx`, `components/AlphaTilesButton.tsx` |
+| A collection with a sponsor's image shows it under the books. (?) | none | | low | page | `components/CollectionPage.tsx` |
+| Opening a collection while scrolled down on another page shows the new page from its top. | none | | low | page | `ScrollToTop.tsx` |
+
+## Language, topic, level and feature pages
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| A language's page (`/language:<code>`) is named for the language (Contentful's own collection for it, or the template's "$1") and lists the books in that language. | partly | `googleTranslate.e2e.ts` opens one and checks its heading; `byLanguageGroups.e2e.ts` opens a language from a card | high | books | `model/Collections.tsx` (`makeLanguageCollection`) |
+| A book in a language's page shows its title in that language. | partly | `byLanguageGroups.e2e.ts` (fake library) | high | page | `model/Book.ts` (`getBestTitle`), `components/Routes.tsx` (`getContextLangTagFromLanguageSegment`) |
+| A topic's page lists the books with that topic, grouped by level; "Other" lists the books with no topic. | none | | medium | books | `model/Collections.tsx` (`makeTopicCollection`), `components/CollectionSubsetPage.tsx` |
+| Filters chain in the address (`:level:1/:topic:Math`): each narrows the list, and after both a topic and a level the page lists the books without further rows. | none | | medium | books | `components/CollectionSubsetPage.tsx`, `components/Routes.tsx` (`splitPathname`) |
+| A feature's page (talking books, sign language, activities, …) lists the books with that feature, in the rows of the languages that have it. | partly | `byLanguageGroups.e2e.ts` checks talking books in by-language rows (fake library) | medium | books | `components/FeatureHelper.tsx`, `connection/LibraryQueryHooks.ts` |
+| The Topics collection shows a card for each topic. | none | | medium | books | `model/Collections.tsx` |
+
+## Book cards
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| A book card shows the book's thumbnail and its title in the page's language, cut short with "…" when it is too long. | partly | `byLanguageGroups.e2e.ts` reads card titles | medium | page | `components/BookCard.tsx`, `components/SmartTruncateMarkup.tsx` |
+| A book card shows the book's languages and an icon for each of its features. | partly | unit: `components/BookCard.test.ts` (`getLanguageFeatures`) | low | page | `components/BookCard.tsx`, `components/LanguageFeatureList.tsx` |
+| Clicking a book card opens the book's page, under the collection's breadcrumbs. | partly | `googleTranslate.e2e.ts` opens a book from a language's page | high | page | `components/BookCard.tsx`, `components/Breadcrumbs.tsx` |
+
+## A book's page: what it shows
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| A book's page shows its title (line breaks as spaces), credits, summary, thumbnail and edition. | partly | `titleLineBreaks.e2e.ts` (line breaks); other tests wait for the title | high | books | `components/BookDetail/BookDetailHeaderGroup.tsx`, `model/Book.ts` |
+| The title is the one in the context language (`?lang=` or the language page that opened it), else the book's first language. | none | | medium | page | `model/Book.ts` (`getBestTitle`), `components/BookDetail/BookDetail.tsx` |
+| The page lists the book's languages, each a link to that language's page, or says "Picture Book (no text)". | none | | medium | books | `components/BookDetail/BookDetailHeaderGroup.tsx`, `components/LanguageLink.tsx` |
+| "N books that may be translations" links to the books with the same first picture. | none | | low | books | `components/BookDetail/BookDetailHeaderGroup.tsx`, `connection/LibraryQueryHooks.ts` (`useGetPhashMatchingRelatedBooks`) |
+| The metadata shows level, page count, copyright, license (a link, or "Ask the copyright holder"), upload and update dates, the uploader's email hidden in part, tags, keywords as search links and the source of an imported book. | none | | medium | books | `components/BookDetail/MetadataGroup.tsx`, `components/BookDetail/LicenseLink.tsx`, `components/BookDetail/KeywordLinks.tsx` |
+| Related books that the book's record names are listed as links. | none | | low | books | `components/BookDetail/MetadataGroup.tsx` (`useGetRelatedBooks`) |
+| The features of the book are listed. | none | | low | page | `components/BookDetail/FeaturesGroup.tsx` |
+| A rebranded book says that it is a duplicate with a new branding. (?) | none | | low | page | `components/BookDetail/MetadataGroup.tsx` |
+| The page shows how many reads, devices and downloads for translation the book has. | none | | low | functions | `components/BookDetail/BookStats.tsx` |
+| While the harvester has not finished, the page says that the book is being processed, or that it is taking too long. | none | | medium | page | `components/BookDetail/HarvestProgressNotice.tsx` |
+| A book whose harvest failed says so; one with missing fonts names each as a link to a form filled in with the font and the book; one with invalid fonts names them. | partly | `missingFontNotice.e2e.ts` checks missing fonts and the form's link | medium | page | `components/BookDetail/HarvesterProblemNotice.tsx`, `components/BookDetail/MissingFontNotice.tsx`, `components/BookDetail/InvalidFontNotice.tsx` |
+| A draft book shows a DRAFT stamp. | none | | low | page | `components/BookDetail/BookDetail.tsx` |
+| A book that does not exist shows a message instead of a page. | none | | medium | books | `components/BookDetail/BookDetail.tsx` |
+| The browser tab's title is "Bloom Library: <the book's title>". (?) | none | | low | page | `components/Routes.tsx` (`useSetBrowserTabTitle`) |
+
+## A book's page: reading, downloads and other buttons
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| READ is offered when the harvester made the book's web version and nobody hid it, and opens the book in the player. | partly | `libraryWidgets.e2e.ts`, `readViewLinks.e2e.ts` and others press READ on harvested books; nothing checks that READ is absent when it should be | high | page | `components/BookDetail/BookDetailHeaderGroup.tsx`, `components/BookDetail/ReadButton.tsx` |
+| The PDF, ePUB and BloomPUB buttons download the book's files, under the book's name (spaces, not "+"), and a button is disabled with a reason when that file is hidden or was not made. | partly | `missingFontNotice.e2e.ts` downloads a PDF and checks that it is one; unit: `components/BookDetail/FsArtifactUrls.test.ts`, `model/FsUrl.test.ts`, `components/ArtifactHelper.test.ts` | high | page | `components/BookDetail/DownloadsGroup.tsx`, `components/BookDetail/ArtifactHelper.ts`, `model/FsUrl.ts` |
+| On a phone, the buttons for files that nobody decided to show are hidden. On Android (or in the app), "Download into Bloom Reader" (READ OFFLINE) and "Get Bloom Reader" are offered when the harvest is done and the BloomPUB may be downloaded; an iPhone gets neither. | none | | medium | page | `components/BookDetail/DownloadsGroup.tsx`, `components/BookDetail/ReadOfflineButton.tsx`, `components/BookDetail/GetBloomReaderButton.tsx` |
+| "Translate into your language" shows a dialog that asks for Bloom, then hands the book to Bloom through a `bloom://` link that names the minimum Bloom version; it is not offered on phones, when embedded, or when the shellbook is hidden. | none | | high | page | `components/BookDetail/DownloadToBloomButton.tsx`, `components/BookDetail/DownloadPreflightDialog.tsx`, `components/BookDetail/DownloadingShellbookDialog.tsx` |
+| A template book offers "Get this Template" in place of Translate. | none | | medium | page | `components/BookDetail/GetTemplateButton.tsx` |
+| Outside the country that the uploader named, a book refuses each action that its limits cover, naming the country: READ only under a limit on viewing, the PDF, ePUB and BloomPUB buttons under a limit on downloading anything (or viewing), and Translate under any of the three, the shellbook limit included. A download-only limit leaves READ alone. | none | | medium | page | `model/Book.ts` (`checkCountryPermissions`), `components/BookDetail/ReadButton.tsx`, `components/BookDetail/DownloadsGroup.tsx`, `components/BookDetail/DownloadToBloomButton.tsx` |
+| Report asks a signed-in user what concerns them about the book and sends it; it asks anyone else to sign in. | none | | medium | sign-in | `components/BookDetail/ReportButton.tsx`, `components/BookDetail/ReportDialog.tsx`, `connection/ParseServerConnection.ts` (`sendConcernEmail`) |
+| Share opens a sharing page for the book, with its picture. (?) | none | | low | page | `components/BookDetail/SharingButtons.tsx` |
+
+## Reading a book
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| READ (`/player/<id>`) shows the book in bloom-player from its harvested files, in the context language when the book has it. | partly | `readScrollWithoutSlide.e2e.ts`, `readQuizAnswers.e2e.ts`, `libraryWidgets.e2e.ts` open books in READ; nothing checks the language | high | page | `components/ReadBookPage.tsx` |
+| Back from READ returns to the book's page. | partly | `readViewLinks.e2e.ts` checks Back after a link inside the book, not leaving READ | high | page | `components/ReadBookPage.tsx` |
+| A link in a book to a page, another book (found by its instance id) or a web address works, and Back returns from a jump. | tested | `readViewLinks.e2e.ts` | medium | books | `book-navigation-interceptor-sw.js`, `components/ReadBookPage.tsx` |
+| A widget in a book loads and takes a click without turning the page. | tested | `libraryWidgets.e2e.ts` | medium | page | bloom-player, `components/ReadBookPage.tsx` |
+| Choosing a quiz answer marks it and plays its sound once, without turning the page. | tested | `readQuizAnswers.e2e.ts` | medium | page | bloom-player |
+| Dragging the scrollbar of a page's long text scrolls it without sliding the page, and the narration plays and pauses. | tested | `readScrollWithoutSlide.e2e.ts` | medium | page | bloom-player |
+| On a phone, READ goes full screen. | none | | low | page | `components/ReadBookPage.tsx` |
+| Leaving READ reports the pages read to analytics. (?) | none | | low | page | `components/ReadBookPage.tsx`, `analytics/BloomPlayerAnalytics.ts` |
+
+## Signing in and My Books
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| "Sign In / Sign Up" in the user menu signs a person in with their email and password, and the menu then shows their avatar. | partly | `helpers/account.ts` (`signInAs`) does it for every test that signs in; no test checks it for its own sake; unit: `connection/ParseServerConnection.test.ts` (signing in again, two at once) | high | sign-in | `components/User/UserMenu.tsx`, `components/User/LoginDialog.tsx`, `connection/ParseServerConnection.ts`, `authentication/` |
+| Log Out signs the person out, and the page then shows what an anonymous person sees. | none | | medium | sign-in | `components/User/UserMenu.tsx`, `connection/ParseServerConnection.ts` |
+| My Books lists the signed-in user's own books, drafts included. | partly | `myBooksPermission.e2e.ts` finds one ordinary book of the user's there; nothing checks a draft, or that others' books are absent | high | books | `model/Collections.tsx` (`my-books`) |
+| A moderator is recognised as one (by Parse's roles) and gets the moderators' controls. | partly | `staffControlsTags.e2e.ts` uses the moderator's Staff Controls | high | sign-in | `connection/ParseServerConnection.ts`, `connection/LoggedInUser.ts` |
+| Signing in from Bloom (`/login-for-editor`) signs in and tells Bloom who signed in. | none | | high | sign-in | `components/User/LoginForEditor.tsx` |
+
+## Book settings: owners and collection editors
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| The uploader of a book, and a user whom the Bloom API allows to change it, see "You have permission to modify this book"; others do not. | partly | `myBooksPermission.e2e.ts` checks the uploader, and another's book; the API's answer fails in that test, so nothing checks a user whom the API allows | high | functions | `components/BookDetail/BookOwnerControlsBox.tsx`, `connection/LibraryQueryHooks.ts` (`useGetPermissions`) |
+| "Download into Bloom for editing" shows to a regular user on their own books, a collection editor on their collection's books and their own, and a moderator on every book. | tested | `downloadForEditingPermissions.e2e.ts` | high | functions | `components/BookDetail/BookOwnerControlsBox.tsx` |
+| "Download into Bloom for editing" hands the book to Bloom for editing, and "Try downloading it again" does the same. | none | | high | page | `components/BookDetail/DownloadToBloomButton.tsx`, `components/BookDetail/DownloadingShellbookDialog.tsx` |
+| The uploader can mark the book a draft, which takes it out of every list but My Books, and back. | none | | high | books | `components/BookDetail/BookOwnerControlsBox.tsx` |
+| The uploader can hide or show each of the book's files (PDF, ePUB, BloomPUB, READ, shellbook), and the control shows when the harvester or a moderator already hid one. | none | | high | books | `components/BookDetail/ArtifactVisibilityPanel/*`, `model/ArtifactVisibilitySettings.ts` |
+| The uploader, a user whom the API allows, or a moderator can delete the book after confirming, and it is gone from the library. | none | | high | functions | `components/BookDetail/DeleteButton.tsx`, `connection/LibraryQueryHooks.ts` (`deleteBook`) |
+
+## Book settings: moderators (Staff Controls)
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| Only a moderator sees Staff Controls on a book's page. | partly | `staffControlsTags.e2e.ts` (a moderator sees them); nothing checks that others do not | high | sign-in | `components/BookDetail/StaffControlsBox.tsx` |
+| Adding or removing a tag enables Save, and Save keeps the new tags. | tested | `staffControlsTags.e2e.ts` | high | books | `components/Admin/StaffPanel.tsx`, `components/Admin/StaffMultiChoosers.tsx` |
+| A moderator can change the title, summary, notes, level, keywords, languages, features, publisher and whether the book is a rebrand, and Save keeps them. | none | | high | books | `components/Admin/StaffPanel.tsx`, `model/Book.ts` (`saveAdminDataToParse`) |
+| Leaving the page with changes not saved asks the moderator to save or cancel them. | none | | medium | page | `components/Admin/StaffPanel.tsx` |
+| "Hide this Book from Everyone" takes the book out of circulation, so that no list shows it but My Books, and clearing it brings the book back. | none | | high | books | `components/Admin/HideBookControl.tsx` |
+| A moderator can ask for the book to be harvested again. | none | | medium | books | `components/Admin/StaffPanel.tsx` |
+| The raw book data panel shows the book's record as values. (?) | none | | low | books | `components/BookDetail/StaffControlsBox.tsx` |
+
+## The library in Bloom Reader (app-hosted)
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| `/app-hosted-v1/langs` lists the languages with books, favorites first, and its search narrows them. | partly | `scripts/old-chromium-smoke.mjs` (`pnpm test:old-chromium`) walks it in Chrome 64 against production; no e2e test | high | books | `components/appHosted/AppHostedLanguageGroup.tsx` |
+| The languages that a reader downloaded books from become their favorites, most recent first, up to three. | none | | medium | page | `components/appHosted/AppHostedLanguageGroup.tsx` |
+| A language's page in the app lists only books that have a BloomPUB that may be downloaded. | partly | `scripts/old-chromium-smoke.mjs` opens one | high | books | `components/appHosted/*`, `model/Collections.tsx` |
+| A book's page in the app offers Download (the BloomPUB, or the format that `?formats=` names) with the file's size, and "Details on BloomLibrary.org", which opens outside the app. | partly | `scripts/old-chromium-smoke.mjs` opens a book's page; unit: `components/appHosted/AppHostedUtils.test.ts` (size) | high | page | `components/appHosted/AppHostedDownloadButton.tsx`, `components/BookDetail/BookDetail.tsx` |
+| After Download, the downloading page offers what to do next. (?) | none | | low | page | `components/appHosted/AppHostedDownloadingPage.tsx` |
+
+## Embedding the library in another site
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| A page that embeds the library shows the collection that its Contentful settings allow for its domain, and refuses any other. | partly | unit: `components/Embedding/EmbeddingHost.test.ts` (`doesNameMatchPattern`) | medium | page | `components/Embedding/EmbeddingHost.tsx` |
+| Embedded, the library shows no breadcrumbs, no Translate button, no statistics and no report. | none | | low | page | `components/BookDetail/BookDetail.tsx`, `components/Routes.tsx` |
+
+## The site's language
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| The site shows its own text in the browser's language when it has a translation, and in English otherwise. | partly | unit: `localization/GetLocalizations.test.tsx` (which files it asks for and keeps) | medium | page | `localization/LocalizationProvider.tsx`, `localization/GetLocalizations.ts` |
+| Collection names come in the site's language where Crowdin has them. | none | | low | page | `localization/CollectionLabel.tsx` |
+| The site keeps working while Google Translate translates it. | tested | `googleTranslate.e2e.ts` | medium | page | `index.tsx` |
+
+## Content pages and old addresses
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| A Contentful page (`/page/...`, such as Resources, About, Downloads, Terms of Use) shows its content, with its own browser tab title. | none | | medium | page | `components/pages/ContentfulPage.tsx` |
+| Old and short addresses (`/downloads`, `/about`, `/terms`, `/browse/detail/<id>`, `/readBook/<id>`, `#/...`, `/create/...`) go to the pages that replaced them. | none | | medium | page | `components/Routes.tsx` |
+
+## Outside this order's scope, listed because tests exist
+
+These pages are for moderators and for the people who follow a collection's use. They depend on
+the backend as much as the pages above, so the rows say what is checked.
+
+| Behavior | State | Test now | Cost | Backend | Sources |
+| --- | --- | --- | --- | --- | --- |
+| The grid's Level column shows each book's level, and its Level filter shows the books at one level. | tested | `gridLevel.e2e.ts` | medium | books | `components/Grid/*` |
+| The grid's address keeps its columns, sorting, widths and filters. | tested | unit: `components/Grid/gridUrlConfig.test.ts`, `components/Grid/useGridConfigInUrl.test.tsx` | medium | page | `components/Grid/*` |
+| A collection's statistics page asks for each set of reading statistics once, and shows each screen from them. | tested | `statsRequests.e2e.ts` (fake library); unit: `connection/StatsResponseCache.test.ts` | medium | functions | `components/statistics/*` |
+| Bulk edit changes every book that its filter finds. | none | | high | books | `components/BulkEdit/*` |
+
+## Rows where a test may not be worth it
+
+- **Footer links, sponsor's image, browser tab title, rebrand notice**: they show what the code
+  declares; a test would only restate it. A look at the page checks them.
+- **Share**: it opens social.bloomlibrary.org in a new window; a test could check only the link.
+- **Pages read sent to analytics**: the analytics service is blocked in tests, so a test could
+  check only that an event was raised, which bloom-player's own tests are closer to.
+- **The downloading page in the app**: Bloom Reader shows it; its value is in the app, which
+  BloomReader's own tests reach.
+- **The raw book data panel**: a moderator's debugging aid.
+
+## Tests that would not run against Supabase as they are
+
+- **The fake library** (`byLanguageGroups.e2e.ts`, `statsRequests.e2e.ts`) answers Parse's REST
+  requests (`/parse/classes/books`, `language`, `tag`, `functions/...`). Against Supabase the site
+  sends PostgREST requests and RPCs to Supabase instead, which the fake does not know, so it fails
+  the test on the first one. The statistics endpoints are api.bloomlibrary.org's; they keep
+  working while the functions move only if the addresses and the request's shape stay the same,
+  and the request carries a Parse query (`$regex`, `$score`; item C3 of `SWITCHOVER-READINESS.md`).
+- **Books that a test makes on dev** (`downloadForEditingPermissions`, `missingFontNotice`,
+  `myBooksPermission`, `staffControlsTags`, `readQuizAnswers`, `readViewLinks`): the `devBooks`
+  fixture writes and deletes Parse records with Parse's REST API, signed in as the test accounts,
+  and keeps dev's harvester off them with a harvester version that Parse holds. A site that reads
+  from Supabase does not see those books until the sync copies them, and the sync (E4 in
+  `SWITCHOVER-READINESS.md`) is a later milestone.
+- **Tests that change the server's answer in the browser** (`titleLineBreaks` through
+  `giveBookTitle`, `gridLevel` through `giveNextGridPageTags` and `withGridQuery`) match Parse's
+  path and read Parse's JSON (`allTitles` as a JSON string, `tags`). Supabase's answers have
+  another path and shape.
+- **The guard in `fixtures.ts`** knows only Parse's servers: it refuses production's Parse and
+  lets dev's through. Against Supabase it would let any request to production's database through.
+- **Book ids**: `readScrollWithoutSlide.e2e.ts` opens dev's book by its Parse id, and the link
+  service worker (`book-navigation-interceptor-sw.js`, which `readViewLinks` uses) finds a book by
+  querying Parse directly (C5). These keep working only if the Supabase books keep Parse's ids and
+  the service worker gets a Supabase path.
+- **Sign-in and permissions**: `helpers/account.ts` signs in through FirebaseUI, then Parse.
+  Pull request 621 keeps Parse for sign-in, so these run until the auth milestone.
+  `letSiteAskBloomApiAboutPermissions` sends Parse's session token to the API's
+  `/books/<id>/permissions`, which pull request 21 of bloom-core-supabase ports.
+- **Unit tests**: `connection/LibraryQueryHooks.test.ts` runs Parse queries on a Parse unit-test
+  server, and `connection/SplitString.test.ts` and `connection/LibraryQueryHooksFast.test.ts`
+  check the Parse query that a search builds. The Supabase branch adds tests of its own query
+  builder.
+- **Tests that read only through the site** (`googleTranslate`, `libraryWidgets`) run against
+  either backend, as long as dev's data has the books that they look for (widget books, a
+  language with books). Search ranking differs (A1), which `libraryWidgets` does not depend on.
+
+## What it would take for the same tests to run against either backend
+
+1. **A fake library for each backend, behind one declaration.** Keep `fakeBook`,
+   `fakeCollection` and `fakeLanguage` as they are, and give the fake a second answerer that runs
+   the declared records as PostgREST queries and the RPCs that the Supabase layer calls (the
+   branch's `src/data-layer/test/fakeSupabaseQuery.ts` is a start). The fixture picks the
+   answerer from `VITE_DATA_LAYER_IMPL`, so a test runs unchanged on both.
+2. **`devBooks` writes through the backend that the site reads.** Give `helpers/devBooks.ts` a
+   Supabase writer (a service key for a test project, or an Edge Function for test books), with
+   the same `make`, `findHarvestedBookWithPdf` and clean-up, and a way to keep the harvester off a
+   made book that does not depend on Parse's fields.
+3. **Answer changes by meaning, not by Parse's shape.** `giveBookTitle` and
+   `giveNextGridPageTags` take the book and what to change; each backend's answerer knows how to
+   find that book in a response and rewrite it.
+4. **A guard per backend.** `devSite.ts` lists, for each backend, the dev and production
+   addresses, and `fixtures.ts` refuses production's for whichever backend the run uses.
+5. **Books by meaning, not by id.** A test that needs one of dev's books finds it by what it is
+   (title, instance id) through a helper, not by a Parse id.
+6. **Run the suite twice in CI** while both backends live: once as today, once with
+   `VITE_DATA_LAYER_IMPL=supabase` against a Supabase project with dev's data, so that a
+   behavior that differs shows as a failing row in the second run.
