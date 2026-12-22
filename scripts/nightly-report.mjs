@@ -12,9 +12,9 @@
 //
 // It reads each suite's JUnit file, and Playwright's JSON report for the tests that passed only on
 // a retry, from the results folder. The steps' outcomes, the run's link and the branch come from the
-// environment (see main). With GH_TOKEN, API_URL, REPO, RUN_ID and JOB_NAME
-// set, it reads the steps' timings from GitHub's jobs API. It prints the message, and appends it to
-// $GITHUB_OUTPUT as `content` when that is set.
+// environment (see main). With GH_TOKEN, API_URL, REPO, RUN_ID and JOB_NAME set, it reads the
+// steps' timings from GitHub's jobs API. It prints the message, and appends it to $GITHUB_OUTPUT as
+// `content` when that is set.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,15 +114,16 @@ function formatOutcome(label, outcome) {
 }
 
 /** One suite's line. A suite that ran shows its counts, which say more than "failure"; one that
- * left no readable results reads as failed, so the night cannot look good while it is red. */
-function formatSuite(label, outcome, counts, seconds, hasResultsFile) {
+ * left no readable results reads as failed, so the night cannot look good while it is red. A suite
+ * that writes no results file (`junit` unset) shows its step's outcome. */
+function formatSuite({ label, junit }, outcome, counts, seconds) {
     // No timing for a suite that never ran: GitHub reports a skipped step as starting and ending at
     // once, which would read "(0s)".
     if (!outcome || outcome === "skipped" || outcome === "cancelled") {
         return formatOutcome(label, outcome);
     }
     const time = seconds == null ? "" : ` (${formatDuration(seconds)})`;
-    if (!hasResultsFile) return `${formatOutcome(label, outcome)}${time}`;
+    if (!junit) return `${formatOutcome(label, outcome)}${time}`;
     if (!counts) return `${glyphs.failure} ${label} - no results file${time}`;
     const parts = [];
     if (counts.failed > 0) parts.push(`${counts.failed} failed`);
@@ -137,8 +138,9 @@ function formatSuite(label, outcome, counts, seconds, hasResultsFile) {
 
 /** The whole message. `outcomes` maps each suite's outcomeVariable, BUILD (the site's build, which
  * the old-Chrome check needs) and BROWSERS (the step that installs Playwright's browsers, which the
- * end-to-end tests need) to its step's outcome; `results` maps each suite's file names to their text (absent when missing); `timings`
- * maps step names to seconds, with `total` the whole job's time. */
+ * end-to-end tests need) to its step's outcome; `results` maps each suite's file names to their
+ * text (absent when missing); `timings` maps step names to seconds, with `total` the whole job's
+ * time. */
 export function composeReport({
     outcomes,
     results,
@@ -161,11 +163,10 @@ export function composeReport({
         const outcome = outcomes[suite.outcomeVariable];
         lines.push(
             formatSuite(
-                suite.label,
+                suite,
                 outcome,
                 countJUnit(results[suite.junit]),
-                timings[suite.step],
-                !!suite.junit
+                timings[suite.step]
             )
         );
         if (suite.json && results[suite.json]) {

@@ -260,7 +260,8 @@ async function checkSite(chromeExe, site) {
         cdp.close();
     } catch (e) {
         problems.push(`${step}: could not drive the browser: ${e.message}`);
-        if (step === "starting") {
+        // The browser's own messages say why it never started, or why it died on the way.
+        if (step === "starting" || exitCode !== null) {
             const quit =
                 exitCode === null ? "" : ` It quit with code ${exitCode}.`;
             problems.push(

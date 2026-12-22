@@ -96,10 +96,14 @@ jobs:
               if: ${{ !cancelled() }}
               run: vp run test:e2e:install-browser
 
+            # Chrome 64 also needs GConf (libgconf-2.so.4), which current Chromium no longer does.
+            # It is installed in the check's own step, so that a failed install fails the check.
             - name: Run the old-Chrome check
               id: old_chromium
               if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-              run: vp run test:old-chromium
+              run: |
+                  sudo apt-get install -y --no-install-recommends libgconf-2-4
+                  vp run test:old-chromium
 
             # --retries 2: a test that passes only on a retry is flaky, and the JSON report is what
             # shows it ("flaky"); JUnit records it as passed. The report names such tests.
