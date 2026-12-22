@@ -89,15 +89,17 @@ jobs:
               if: ${{ !cancelled() }}
               run: vp run build
 
-            - name: Run the old-Chrome check
-              id: old_chromium
-              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-              run: vp run test:old-chromium
-
+            # --with-deps also installs the system libraries that a Chromium needs, which the
+            # old Chromium of the old-Chrome check needs too, so this comes before that check.
             - name: Install Playwright's Chromium
               id: browsers
               if: ${{ !cancelled() }}
               run: vp run test:e2e:install-browser
+
+            - name: Run the old-Chrome check
+              id: old_chromium
+              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+              run: vp run test:old-chromium
 
             # --retries 2: a test that passes only on a retry is flaky, and the JSON report is what
             # shows it ("flaky"); JUnit records it as passed. The report names such tests.

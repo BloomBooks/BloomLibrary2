@@ -88,7 +88,9 @@ gh run view <id> --repo BloomBooks/BloomLibrary2 --json jobs        # the failed
 gh run view <id> --repo BloomBooks/BloomLibrary2 --log-failed       # the failing steps' logs
 ```
 
-- The report step's message (`* ✅` / `* ❌` lines) gives each suite's counts.
+- The report step's message (`* ✅` / `* ❌` lines) gives each suite's counts. That step
+  succeeds on a night that failed, so `--log-failed` leaves it out: read it with
+  `gh run view <id> --repo BloomBooks/BloomLibrary2 --log | grep "Compose the nightly report"`.
 - Playwright failures start at `  1) [chromium] › <spec>:<line>:<col> › <title>`. The 40 lines
   after that give the error and the source line.
 - vitest failures start at ` FAIL  <file> > <title>`.

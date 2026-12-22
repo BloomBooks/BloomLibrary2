@@ -86,10 +86,20 @@ async function checkSite(chromeExe, site) {
             "--no-sandbox",
             "about:blank",
         ],
-        { stdio: "ignore" }
+        // stderr is kept so that a browser that quits at once (a missing system library, on
+        // Linux) can say why.
+        { stdio: ["ignore", "ignore", "pipe"] }
     );
+    let browserErrors = "";
+    browser.stderr.on("data", (chunk) => {
+        browserErrors = (browserErrors + chunk).slice(-2000);
+    });
+    let exitCode = null;
     const exited = new Promise((resolve) => {
-        browser.once("exit", resolve);
+        browser.once("exit", (code) => {
+            exitCode = code;
+            resolve();
+        });
         browser.once("error", (e) => {
             problems.push(`could not start ${chromeExe}: ${e.message}`);
             resolve();
@@ -250,6 +260,15 @@ async function checkSite(chromeExe, site) {
         cdp.close();
     } catch (e) {
         problems.push(`${step}: could not drive the browser: ${e.message}`);
+        if (step === "starting") {
+            const quit =
+                exitCode === null ? "" : ` It quit with code ${exitCode}.`;
+            problems.push(
+                `${step}: the browser's own messages:${quit}\n${
+                    browserErrors.trim() || "(none)"
+                }`
+            );
+        }
     } finally {
         browser.kill();
         await exited;
