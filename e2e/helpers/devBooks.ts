@@ -303,9 +303,12 @@ export async function deleteBooksLeftBehind(
             // A run stopped between makeDevBook's two writes leaves the first one's record.
             { updateSource: kCreatingUpdateSource, tags: kHalfMadeTag },
             // A test that changed the book through the site's own controls leaves the
-            // updateSource that the site writes.
+            // updateSource that the site writes, which a person's change writes too. Only a made
+            // book claims a harvester version that no harvester reaches, and the site never
+            // writes that field.
             {
                 updateSource: kSiteUpdateSource,
+                harvesterMajorVersion: kHarvesterVersionNoneReaches,
                 title: { $regex: `^${kMadeBookTitlePrefix}` },
             },
         ],
