@@ -202,10 +202,10 @@ async function checkSite(chromeExe, site) {
             // The page draws the first 20 cards at once and the rest about a second later
             // (AppHostedLanguageGroup's showAll), so wait until every language has its card:
             // a count taken earlier is about 21, and the search below can match as many.
-            const languageCount = `Number((/([\\d,.]+) Languages/.exec(document.body.innerText) || [])[1].replace(/\\D/g, ""))`;
+            const languageCount = `Number(((/([\\d,.]+) Languages/.exec(document.body.innerText) || [])[1] || "").replace(/\\D/g, ""))`;
             if (
                 !(await expect(
-                    `/\\d+ Languages/.test(document.body.innerText) && ${languageCount} > 20 && ${languages}.length >= ${languageCount}`
+                    `(function(n){ return n > 20 && ${languages}.length >= n; })(${languageCount})`
                 ))
             )
                 return;
