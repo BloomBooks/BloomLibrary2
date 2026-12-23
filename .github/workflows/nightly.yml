@@ -83,12 +83,15 @@ jobs:
                   CI: true
               run: vp exec vitest run --reporter=default --reporter=junit --outputFile.junit=nightly-results/vitest-junit.xml
 
-            # The site as master locks it: unlike the deploy, no newer bloom-player alpha and no
-            # translations from Crowdin, which the build does not need.
+            # The site as master's deploy builds it, with bloom-player's latest alpha, so that the
+            # old-Chrome check and the end-to-end tests test the player that alpha.bloomlibrary.org
+            # ships. Unlike the deploy, no translations from Crowdin, which the build does not need.
             - name: Build the site
               id: build
               if: ${{ !cancelled() }}
-              run: vp run build
+              run: |
+                  vp run build:ci:alpha
+                  echo "Built with bloom-player $(node -p "require('./node_modules/bloom-player/package.json').version")"
 
             # --with-deps also installs the system libraries that a Chromium needs, which the
             # old Chromium of the old-Chrome check needs too, so this comes before that check.
