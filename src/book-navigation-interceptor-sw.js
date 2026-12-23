@@ -4,8 +4,7 @@ import {
     getUrlOfHtmlOfDigitalVersion,
     getHarvesterBaseUrlFromBaseUrl,
 } from "./model/BookUrlUtils";
-
-const bloomPlayerPath = "/bloom-player/bloomplayer.htm";
+import { isBloomPlayerUrl } from "./model/BloomPlayerChoice";
 
 // Activate a newly installed interceptor immediately for the current read session.
 self.addEventListener("install", (event) => {
@@ -126,7 +125,7 @@ async function retrieveBookData(query) {
 }
 
 async function requestCameFromBloomPlayer(event) {
-    if (event.request.referrer.includes(bloomPlayerPath)) {
+    if (isBloomPlayerUrl(event.request.referrer)) {
         return true;
     }
 
@@ -136,7 +135,7 @@ async function requestCameFromBloomPlayer(event) {
 
     try {
         const client = await self.clients.get(event.clientId);
-        if (client?.url.includes(bloomPlayerPath)) {
+        if (client && isBloomPlayerUrl(client.url)) {
             return true;
         }
     } catch (error) {

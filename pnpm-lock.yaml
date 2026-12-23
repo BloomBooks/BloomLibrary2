@@ -279,6 +279,9 @@ importers:
             bloom-player:
                 specifier: alpha
                 version: 2.23.0-alpha.5
+            bloom-player-games-2027:
+                specifier: npm:bloom-player@games-2027
+                version: bloom-player@2.23.0-games-2027.8
             browserslist-to-esbuild:
                 specifier: 2.1.1
                 version: 2.1.1(browserslist@4.29.6)
@@ -4506,6 +4509,12 @@ packages:
         resolution:
             {
                 integrity: sha512-n8SXaIBU46ftDkTEjcUEBVuPF7OO53IwplvBBigeEGxf5Gfh1rutKFLsm6ObyvIeSekwiaYgMp/JLCueMrWt+g==,
+            }
+
+    bloom-player@2.23.0-games-2027.8:
+        resolution:
+            {
+                integrity: sha512-nJbaRTDUlMyS4w3AbLnEZHLRe9mfQopgKNhzosN8oab5f7ZL1tq2peWQMiWOP/MmDxB5S9DXYQCYWM+Pa9acTw==,
             }
 
     brace-expansion@1.1.15:
@@ -13387,6 +13396,8 @@ snapshots:
             safe-buffer: 5.2.1
 
     bloom-player@2.23.0-alpha.5: {}
+
+    bloom-player@2.23.0-games-2027.8: {}
 
     brace-expansion@1.1.15:
         dependencies:

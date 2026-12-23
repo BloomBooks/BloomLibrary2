@@ -38,6 +38,9 @@ One option is to ```pnpm link``` ([docs](https://pnpm.io/cli/link)) to the local
 ### B) manual copy
 Another option is to manually copy the bloom-player's `/dist` folder build to BloomLibrary's `node_modules/bloom-player/dist`.
 
+### The games-2027 player
+A second copy, `bloom-player-games-2027`, is installed from bloom-player's `games-2027` branch. On dev, books with the tag `tag:games-2027` are read in it (see `src/model/BloomPlayerChoice.ts`).
+
 ---
 
 ## Kanban / Bug Reports
