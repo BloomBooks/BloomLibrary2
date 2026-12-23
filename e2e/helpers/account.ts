@@ -116,3 +116,19 @@ export async function signInAs(
 export async function signInAsTestAccount(page: Page): Promise<void> {
     await signInAs(page, "tester");
 }
+
+/**
+ * Sign the page out, the way a person does: the user menu's Log Out item. Returns once the header
+ * offers Sign In again. The page stays where it is.
+ */
+export async function signOut(page: Page): Promise<void> {
+    await page.locator("[aria-controls='logout-menu']").click();
+    await page
+        .locator("#logout-menu")
+        .getByRole("menuitem", { name: "Log Out" })
+        .click();
+    await expect(
+        page.locator("[aria-controls='login-menu']"),
+        "The site should offer Sign In again after Log Out"
+    ).toBeVisible({ timeout: 30_000 });
+}
