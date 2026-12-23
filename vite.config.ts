@@ -43,6 +43,20 @@ export default defineConfig(() => {
                     secure: true,
                     rewrite: (path) => path.replace(/^\/staging-api/, ""),
                 },
+                // A local copy of the Bloom API's Supabase functions, for a developer who sets this
+                // variable; see "Review comments" in README.md.
+                ...(process.env.VITE_LOCAL_SUPABASE_FUNCTIONS && {
+                    "/local-supabase-functions": {
+                        target: process.env.VITE_LOCAL_SUPABASE_FUNCTIONS,
+                        changeOrigin: true,
+                        headers: {
+                            "x-bloom-worker-secret":
+                                process.env.BLOOM_WORKER_SECRET ?? "",
+                        },
+                        rewrite: (path) =>
+                            path.replace(/^\/local-supabase-functions/, ""),
+                    },
+                }),
                 "/s3": {
                     target: "https://s3.amazonaws.com",
                     changeOrigin: true,

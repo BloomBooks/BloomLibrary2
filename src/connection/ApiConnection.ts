@@ -48,6 +48,22 @@ export function getBloomApiUrl(): string {
     return kApiUrls[kApiChoice];
 }
 
+// The server is only on staging so far, and api.bloomlibrary.org has no route to it, so dev's books
+// use its own address. Production's use the Bloom API's, where there will be no comments, and so no
+// comment button, until it gets that route.
+const kStagingFunctionsUrl =
+    "https://mwatyhkxsprxgnkcbalq.supabase.co/functions/v1";
+
+/** The server that bloom-player gets the comments on a book from. */
+export function getReviewApiUrl(): string {
+    // See "Review comments" in README.md for using a local server.
+    if (import.meta.env.VITE_LOCAL_SUPABASE_FUNCTIONS)
+        return `${window.location.origin}/local-supabase-functions`;
+    return getDataSource() === DataSource.Dev
+        ? kStagingFunctionsUrl
+        : new URL(getBloomApiUrl(), window.location.origin).href;
+}
+
 export function isUsingStagingApi(): boolean {
     return kApiChoice === "staging";
 }

@@ -29,6 +29,7 @@ import { useMediaQuery } from "@material-ui/core";
 import { OSFeaturesContext } from "./OSFeaturesContext";
 import { IReadBookPageProps } from "./ReadBookPageCodeSplit";
 import { unlockScreenOrientation } from "./screenOrientation";
+import { useReviewLogin } from "./useReviewLogin";
 
 // To make links in books able to open other books, we need to intercept requests from the Bloom Player iframe to our
 // /book/... URLs. To do that, we register a service worker that intercepts those requests
@@ -335,6 +336,8 @@ const ReadBookPage: React.FunctionComponent<IReadBookPageProps> = (props) => {
     }, [handleMessageFromBloomPlayer]);
 
     const book = useGetBookDetail(id);
+    const playerIframe = useRef<HTMLIFrameElement>(null);
+    useReviewLogin(book, playerIframe);
     const bestTitle = book ? book.getBestTitle(contextLangTag) : "Play";
     useSetBrowserTabTitle(bestTitle);
 
@@ -461,6 +464,7 @@ const ReadBookPage: React.FunctionComponent<IReadBookPageProps> = (props) => {
         <React.Fragment>
             {url === "working" || !iframeInterceptionReady || (
                 <iframe
+                    ref={playerIframe}
                     title="bloom player"
                     css={css`
                         border: none;
