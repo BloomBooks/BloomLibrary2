@@ -198,6 +198,8 @@ To run it on a branch without a pull request, start the workflow by hand (`workf
 6. Before you are done, break the code that your test checks (one line, by hand) and see the test
    fail with a message that says what went wrong. Then put the code back.
 7. Run it at least three times in a row: `pnpm test:e2e <file> --repeat-each 3`.
+8. Update the rows of `COVERAGE.md` that the test checks: their state, and the test's file and
+   what it asserts.
 
 ## Every step is a helper call
 
