@@ -11,6 +11,7 @@ import {
     isSearchDeeperOffered,
     searchDeeper,
     searchFor,
+    watchSearchAnswers,
 } from "./helpers/searchPage";
 
 // What dev.bloomlibrary.org's own server finds for a search: a plain search, and a search with each
@@ -19,7 +20,8 @@ import {
 // library, what the page does with the books that a search finds.
 //
 // dev's books change as people use it, so each test takes its search's value from the books that
-// dev holds now (sampleDevBooks), and checks the books that the search shows from their records.
+// dev holds now (sampleDevBooks), and checks every book that the server sent for the search
+// (watchSearchAnswers), not only the cards in view, from its record.
 
 let sample: DevBookRecord[] = [];
 
@@ -224,8 +226,10 @@ for (const facetCase of kFacetCases) {
     }) => {
         const search = facetCase.search();
         await page.goto("/");
+        const answers = watchSearchAnswers(page);
         await searchFor(page, search);
 
+        // Reading the page's books scrolls every row into view, so that each asks for its books.
         let shownIds: string[] = [];
         await expect
             .poll(
@@ -236,11 +240,21 @@ for (const facetCase of kFacetCases) {
                 { message: `Searching dev for "${search}" should show books` }
             )
             .toBeGreaterThan(0);
-        const shown = await readDevBooks(shownIds);
-        const notMatching = shown.filter((b) => !facetCase.matches(b, search));
+        await expect
+            .poll(
+                () => shownIds.filter((id) => !answers.bookIds().includes(id)),
+                {
+                    message:
+                        "every book that the page shows should have come in an answer to its search",
+                }
+            )
+            .toEqual([]);
+        // Every book that the server sent, whether or not its card is in view.
+        const found = await readDevBooks(answers.bookIds());
+        const notMatching = found.filter((b) => !facetCase.matches(b, search));
         expect(
             notMatching.map((b) => `${b.objectId} "${b.title}"`),
-            `the books that "${search}" showed and that do not match it`
+            `the books that dev's server found for "${search}" and that do not match it, of ${found.length}`
         ).toEqual([]);
     });
 }

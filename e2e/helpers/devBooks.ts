@@ -445,12 +445,17 @@ function searchedFieldsQuery(where: unknown, limit: number): string {
  * read from the test's own process. Fails when one of them is not on dev.
  */
 export async function readDevBooks(ids: string[]): Promise<DevBookRecord[]> {
-    if (ids.length === 0) return [];
-    const found = await parseRequest(
-        "GET",
-        searchedFieldsQuery({ objectId: { $in: ids } }, ids.length)
-    );
-    const books: DevBookRecord[] = found.results ?? [];
+    const books: DevBookRecord[] = [];
+    // A few at a time: dev's server answers 404 to a query whose address is much longer.
+    const kAtATime = 20;
+    for (let i = 0; i < ids.length; i += kAtATime) {
+        const some = ids.slice(i, i + kAtATime);
+        const found = await parseRequest(
+            "GET",
+            searchedFieldsQuery({ objectId: { $in: some } }, some.length)
+        );
+        books.push(...(found.results ?? []));
+    }
     const missing = ids.filter((id) => !books.some((b) => b.objectId === id));
     if (missing.length)
         throw new Error(`dev has no books with the ids ${missing.join(", ")}`);

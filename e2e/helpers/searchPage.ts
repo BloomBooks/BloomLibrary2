@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 // Searching the library from the header's search box (SearchBox.tsx), and the page of results
 // that a search opens (CollectionSubsetPage.tsx): its breadcrumbs end with the search ("Books with
@@ -148,4 +148,41 @@ async function waitForSearchResult(page: Page): Promise<void> {
             page
         )} should say how many books matched`
     ).toBeVisible({ timeout: 30_000 });
+}
+
+/** The books that a search page's queries brought from the parse server, as the server sent them. */
+export interface SearchAnswers {
+    /** The ids of every book in every answer so far, each once. */
+    bookIds(): string[];
+}
+
+/**
+ * From now on, keep the ids of the books in every answer that the parse server sends to a query
+ * that a search page asks: one that the page sends while its address holds a search. A page that
+ * the search replaced sends no more queries, so its books are not counted. Call it before the
+ * search, and read it after reading the page's books (getAllBookIds), since each row asks for its
+ * books only when it scrolls into view.
+ */
+export function watchSearchAnswers(page: Page): SearchAnswers {
+    const ids = new Set<string>();
+    // The queries sent while the address held a search; an answer that comes later to a query of
+    // the page before is left out.
+    const searchQueries = new WeakSet<Request>();
+    page.on("request", (request) => {
+        if (
+            new URL(request.url()).pathname.endsWith("/parse/classes/books") &&
+            isSearchPageAddress(page.url())
+        )
+            searchQueries.add(request);
+    });
+    page.on("response", async (response) => {
+        if (!searchQueries.has(response.request()) || !response.ok()) return;
+        try {
+            const body = await response.json();
+            for (const book of body.results ?? []) ids.add(book.objectId);
+        } catch {
+            // The page has closed, or the answer had no body: nothing to keep.
+        }
+    });
+    return { bookIds: () => [...ids] };
 }

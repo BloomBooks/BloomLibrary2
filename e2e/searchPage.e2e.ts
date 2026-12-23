@@ -94,6 +94,22 @@ const dogDay = fakeBook({
     },
 });
 
+// Each of these matches one facet of a search that pairs two, so that a search that dropped the
+// other facet would show it: a book of the topic Math at another level than 2, and a Kenyan book at
+// level 2 whose title lacks "red".
+const countingGoats = fakeBook({
+    title: "Counting Goats",
+    languages: [english],
+    tags: ["topic:Math", "level:1"],
+    fields: { license: "cc0" },
+});
+const sleepyCat = fakeBook({
+    title: "Sleepy Cat",
+    languages: [english],
+    tags: ["topic:Animal Stories", "level:2"],
+    fields: { country: "Kenya", license: "cc0" },
+});
+
 function declareLibrary(fakeLibrary: FakeLibrary) {
     fakeLibrary.add({
         collections: [
@@ -127,7 +143,14 @@ function declareLibrary(fakeLibrary: FakeLibrary) {
                 filter: { tag: "bookshelf:covid19" },
             }),
         ],
-        books: [bigRedDog, bigRedBall, redBigDog, dogDay],
+        books: [
+            bigRedDog,
+            bigRedBall,
+            redBigDog,
+            dogDay,
+            countingGoats,
+            sleepyCat,
+        ],
     });
 }
 
@@ -200,7 +223,7 @@ const kFacetSearches: {
     fault?: string;
 }[] = [
     { search: "title:Dog", finds: [bigRedDog, redBigDog, dogDay] },
-    { search: "level:2", finds: [bigRedBall, redBigDog] },
+    { search: "level:2", finds: [bigRedBall, redBigDog, sleepyCat] },
     // A book with no level of its own is found by the level that Bloom computed for it.
     { search: "level:3", finds: [dogDay] },
     { search: "feature:talkingBook", finds: [bigRedDog] },
@@ -209,12 +232,16 @@ const kFacetSearches: {
     { search: "originalPublisher:pratham", finds: [bigRedBall] },
     { search: "copyright:room", finds: [redBigDog, dogDay] },
     { search: "license:cc-by", finds: [bigRedDog] },
-    { search: "country:kenya", finds: [bigRedDog, redBigDog] },
+    { search: "country:kenya", finds: [bigRedDog, redBigDog, sleepyCat] },
     { search: "branding:PNG", finds: [bigRedBall] },
     { search: "level:2 topic:Math", finds: [bigRedBall, redBigDog] },
     { search: "country:kenya title:red", finds: [bigRedDog, redBigDog] },
     // A topic alone is taken as a search of titles for the word "topic".
-    { search: "topic:Math", finds: [bigRedBall, redBigDog], fault: "BL-17624" },
+    {
+        search: "topic:Math",
+        finds: [bigRedBall, redBigDog, countingGoats],
+        fault: "BL-17624",
+    },
     // The quotes reach the page's address as `/"`, so the search splits there.
     {
         search: 'title:"big red"',
