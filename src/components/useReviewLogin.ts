@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { getReviewApiUrl } from "../connection/ApiConnection";
 import { DataSource, getDataSource } from "../connection/DataSource";
+import { useGetLinkedBook } from "../connection/LibraryQueryHooks";
 import {
     useGetLoggedInUser,
     useGetUserIsModerator,
@@ -14,11 +15,38 @@ import { Book } from "../model/Book";
  * describes the messages, in "Letting people comment on a book".
  */
 export function useReviewLogin(
-    book: Book | undefined | null,
+    openedBook: Book | undefined | null,
     playerIframe: React.RefObject<HTMLIFrameElement>
 ): void {
     const user = useGetLoggedInUser();
     const isModerator = useGetUserIsModerator();
+
+    // What the player asks each time it opens a book. A link in a book can take the reader to
+    // another one without this page knowing.
+    const [request, setRequest] = useState<{
+        bookInstanceId: string;
+        bookUrl: string;
+    }>();
+    useEffect(() => {
+        const onMessage = (event: MessageEvent) => {
+            if (
+                event.source === playerIframe.current?.contentWindow &&
+                typeof event.data === "string" &&
+                event.data.includes('"requestReviewLogin"')
+            )
+                setRequest(JSON.parse(event.data));
+        };
+        window.addEventListener("message", onMessage);
+        return () => window.removeEventListener("message", onMessage);
+    }, [playerIframe]);
+
+    // Our service worker answers for these addresses (book-navigation-interceptor-sw.js). When
+    // several people have uploaded the book, it need not be the upload that this page opened.
+    const isLinked = !!request?.bookUrl?.includes("/book/");
+    const linkedBook = useGetLinkedBook(
+        user && isLinked ? request?.bookInstanceId : undefined
+    );
+    const book = isLinked ? linkedBook : openedBook;
     const email =
         book &&
         user &&
@@ -26,16 +54,16 @@ export function useReviewLogin(
             ? user.email
             : undefined;
     const bookId = book?.id;
-    const bookInstanceId = book?.bookInstanceId;
 
-    const sendLogin = useCallback(() => {
+    useEffect(() => {
+        if (!request) return;
         const login = email && {
             sessionToken: getConnection().headers["X-Parse-Session-Token"],
             email,
             parseEnvironment:
                 getDataSource() === DataSource.Dev ? "dev" : "prod",
+            bookInstanceId: request.bookInstanceId,
             bookId,
-            bookInstanceId,
             apiUrl: getReviewApiUrl(),
         };
         // The site serves the player itself. Naming our origin keeps the token from any other page.
@@ -43,22 +71,7 @@ export function useReviewLogin(
             JSON.stringify({ messageType: "reviewLogin", ...login }),
             window.location.origin
         );
-    }, [playerIframe, email, bookId, bookInstanceId]);
-
-    useEffect(() => {
-        sendLogin();
-        // The player asks when it has started, before which it hears nothing.
-        const onMessage = (event: MessageEvent) => {
-            if (
-                event.source === playerIframe.current?.contentWindow &&
-                typeof event.data === "string" &&
-                event.data.includes('"requestReviewLogin"')
-            )
-                sendLogin();
-        };
-        window.addEventListener("message", onMessage);
-        return () => window.removeEventListener("message", onMessage);
-    }, [playerIframe, sendLogin]);
+    }, [playerIframe, request, email, bookId]);
 }
 
 /**

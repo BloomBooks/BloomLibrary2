@@ -45,7 +45,7 @@ A second copy, `bloom-player-games-2027`, is installed from bloom-player's `game
 
 People can comment on the pages of a book while reading it. The panel is part of bloom-player; this site only tells it who is signed in (`src/components/useReviewLogin.ts`).
 
-The server is the `reviewComments` function in the [bloom-core-supabase](https://github.com/BloomBooks/bloom-core-supabase) repo. To use a local copy of it, run `pnpm dev` there, then start this site with these two environment variables:
+The server is the `reviewComments` function in the [bloom-core-supabase](https://github.com/BloomBooks/bloom-core-supabase) repo. To use a local copy of it, run `pnpm dev` there, then start this site with these two variables, in the environment or in a `.env.local` file here:
 
 - `VITE_LOCAL_SUPABASE_FUNCTIONS`: the local functions' address, `http://127.0.0.1:54321/functions/v1`
 - `BLOOM_WORKER_SECRET`: the same value as in that repo's `.env.local`

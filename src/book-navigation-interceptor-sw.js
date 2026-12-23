@@ -5,6 +5,7 @@ import {
     getHarvesterBaseUrlFromBaseUrl,
 } from "./model/BookUrlUtils";
 import { isBloomPlayerUrl } from "./model/BloomPlayerChoice";
+import { getLinkedBookQuery } from "./model/linkedBook";
 
 // Activate a newly installed interceptor immediately for the current read session.
 self.addEventListener("install", (event) => {
@@ -40,16 +41,12 @@ async function interceptBookRequest(event) {
         return new Response("Invalid book request URL", { status: 400 });
     }
     try {
-        // enhance: better handling of cases where multiple books have the same bookInstanceId
-        const query = new URLSearchParams({
-            where: JSON.stringify({
-                bookInstanceId: requestInfo.bookInstanceId,
-                harvestState: "Done",
-                inCirculation: true,
-            }),
-            limit: "1",
-            keys: "baseUrl,harvestState,bookInstanceId",
-        });
+        const query = new URLSearchParams(
+            getLinkedBookQuery(
+                requestInfo.bookInstanceId,
+                "baseUrl,harvestState,bookInstanceId"
+            )
+        );
         const bookData = await retrieveBookData(query);
         if (!bookData || !bookData.baseUrl) {
             console.error("Book not found or not ready for reading", {

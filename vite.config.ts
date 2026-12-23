@@ -1,4 +1,4 @@
-import { defineConfig, Plugin } from "vite";
+import { defineConfig, loadEnv, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import legacy from "@vitejs/plugin-legacy";
 import svgr from "vite-plugin-svgr";
@@ -15,7 +15,10 @@ const supportedBrowsers = packageJson.browserslist;
 // The same browsers as esbuild targets, e.g. "chrome64", so that newer syntax (e.g. `?.`) is lowered.
 const esbuildTargets = browserslistToEsbuild(supportedBrowsers);
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+    // The environment, and the .env files that Vite reads. For the developer server only: nothing
+    // from here goes into the built site.
+    const env = loadEnv(mode, process.cwd(), "");
     return {
         define: {
             // Tags each Sentry event with the commit that was built, so an issue resolved "in the
@@ -45,13 +48,13 @@ export default defineConfig(() => {
                 },
                 // A local copy of the Bloom API's Supabase functions, for a developer who sets this
                 // variable; see "Review comments" in README.md.
-                ...(process.env.VITE_LOCAL_SUPABASE_FUNCTIONS && {
+                ...(env.VITE_LOCAL_SUPABASE_FUNCTIONS && {
                     "/local-supabase-functions": {
-                        target: process.env.VITE_LOCAL_SUPABASE_FUNCTIONS,
+                        target: env.VITE_LOCAL_SUPABASE_FUNCTIONS,
                         changeOrigin: true,
                         headers: {
                             "x-bloom-worker-secret":
-                                process.env.BLOOM_WORKER_SECRET ?? "",
+                                env.BLOOM_WORKER_SECRET ?? "",
                         },
                         rewrite: (path) =>
                             path.replace(/^\/local-supabase-functions/, ""),

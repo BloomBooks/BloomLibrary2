@@ -49,6 +49,25 @@ async function pretendToSignIn(page: Page, email: string): Promise<void> {
     }, email);
 }
 
+/** Ask who is reading, as the player does when it opens a book. */
+async function askAsPlayer(
+    page: Page,
+    book: { bookInstanceId: string; bookUrl: string }
+): Promise<void> {
+    const player = page.frames().find((f) => f.url().includes("bloomplayer"))!;
+    await player.evaluate(
+        (book) =>
+            window.parent.postMessage(
+                JSON.stringify({
+                    messageType: "requestReviewLogin",
+                    ...book,
+                }),
+                "*"
+            ),
+        book
+    );
+}
+
 for (const { draft, isTold } of [
     { draft: true, isTold: true },
     { draft: false, isTold: false },
@@ -75,6 +94,10 @@ for (const { draft, isTold } of [
             title: "Quiz",
         });
         await openReadViewByAddress(page, book.objectId as string);
+        await askAsPlayer(page, {
+            bookInstanceId,
+            bookUrl: "https://s3.amazonaws.com/quiz/index.htm",
+        });
         await pretendToSignIn(page, "reader@example.com");
 
         if (isTold)
@@ -96,3 +119,40 @@ for (const { draft, isTold } of [
                 expect(login.sessionToken).toBeUndefined();
         }
     });
+
+test("READ tells the player which upload a link in the book opens", async ({
+    page,
+    context,
+    fakeLibrary,
+}) => {
+    const getLogins = await collectReviewLogins(page);
+    const [bookInstanceId, linkedInstanceId] = [randomUUID(), randomUUID()];
+    const book = fakeBook({
+        title: "Quiz",
+        fields: { bookInstanceId, baseUrl: testBookBaseUrl(bookInstanceId) },
+    });
+    const linkedBook = fakeBook({
+        title: "Linked",
+        fields: { bookInstanceId: linkedInstanceId, draft: true },
+    });
+    fakeLibrary.add({ books: [book, linkedBook] });
+    await serveTestBook(context, {
+        bookInstanceId,
+        folder: "quiz",
+        title: "Quiz",
+    });
+    await openReadViewByAddress(page, book.objectId as string);
+    await pretendToSignIn(page, "reader@example.com");
+    await askAsPlayer(page, {
+        bookInstanceId: linkedInstanceId,
+        bookUrl: `/book/${linkedInstanceId}/index.htm`,
+    });
+
+    await expect
+        .poll(async () => (await getLogins()).pop())
+        .toMatchObject({
+            sessionToken: "a-token",
+            bookInstanceId: linkedInstanceId,
+            bookId: linkedBook.objectId,
+        });
+});
