@@ -31,9 +31,10 @@ test("a collection's banner count and its list leave out its drafts and its book
     // The topic's page lays its books out by language, and counts the books that it lists.
     await openCollectionPage(page, `topic:${topic}`);
     await expect.poll(() => getAllBookIds(page)).toEqual([listed.id]);
+    // (The made book has the languages of the book whose files it borrowed, one or more.)
     await expect
-        .poll(() => getBooksAndLanguagesCount(page))
-        .toEqual({ books: 1, languages: 1 });
+        .poll(async () => (await getBooksAndLanguagesCount(page))?.books)
+        .toBe(1);
 
     // The page of all its books (where an "All" card leads) counts them with a query of its own.
     await openCollectionPage(page, `topic:${topic}/:all:true`);

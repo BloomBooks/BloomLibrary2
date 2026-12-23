@@ -150,6 +150,7 @@ test("a by-level collection shows a row for each level, from a level set by a pe
             title: "Set Three",
             tags: ["level:3", "computedLevel:1"],
         }),
+        shelfBook({ title: "Set Four", tags: ["level:4"] }),
     ]);
 
     await expect
@@ -158,6 +159,7 @@ test("a by-level collection shows a row for each level, from a level set by a pe
             { heading: "Level 1", books: ["Set One"] },
             { heading: "Level 2", books: ["Computed Two"] },
             { heading: "Level 3", books: ["Set Three"] },
+            { heading: "Level 4", books: ["Set Four"] },
             { heading: "Books that don't have a level", books: ["No Level"] },
         ]);
 });
