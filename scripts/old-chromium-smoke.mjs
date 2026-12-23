@@ -199,9 +199,13 @@ async function checkSite(chromeExe, site) {
             await go(`${site}/app-hosted-v1/langs`);
             const languages = linksTo("/\\/language:/");
             // The count in "1103 Languages" is formatted by react-intl, which needs Intl.Locale.
+            // The page draws the first 20 cards at once and the rest about a second later
+            // (AppHostedLanguageGroup's showAll), so wait until every language has its card:
+            // a count taken earlier is about 21, and the search below can match as many.
+            const languageCount = `Number((/([\\d,.]+) Languages/.exec(document.body.innerText) || [])[1].replace(/\\D/g, ""))`;
             if (
                 !(await expect(
-                    `${languages}.length > 20 && /\\d+ Languages/.test(document.body.innerText)`
+                    `/\\d+ Languages/.test(document.body.innerText) && ${languageCount} > 20 && ${languages}.length >= ${languageCount}`
                 ))
             )
                 return;
