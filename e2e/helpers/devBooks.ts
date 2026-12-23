@@ -402,3 +402,76 @@ export async function findHarvestedDevBookWithPdf(
             } most recently changed, so a made book has no files to borrow.`
     );
 }
+
+/** A book's record on dev as the search tests read it: the fields that a search's facets match,
+ * with its languages' and its uploader's records in place of the pointers to them. */
+export interface DevBookRecord {
+    objectId: string;
+    title: string;
+    tags?: string[];
+    features?: string[];
+    publisher?: string;
+    originalPublisher?: string;
+    copyright?: string;
+    license?: string;
+    country?: string;
+    brandingProjectName?: string;
+    langPointers?: { isoCode: string }[];
+    uploader?: { username?: string };
+}
+
+const kSearchedFields = [
+    "title",
+    "tags",
+    "features",
+    "publisher",
+    "originalPublisher",
+    "copyright",
+    "license",
+    "country",
+    "brandingProjectName",
+    "langPointers.isoCode",
+    "uploader.username",
+];
+
+function searchedFieldsQuery(where: unknown, limit: number): string {
+    return `classes/books?limit=${limit}&include=langPointers,uploader&keys=${kSearchedFields.join(
+        ","
+    )}&where=${encodeURIComponent(JSON.stringify(where))}`;
+}
+
+/**
+ * The records on dev of the books with these ids, with the fields that a search's facets match,
+ * read from the test's own process. Fails when one of them is not on dev.
+ */
+export async function readDevBooks(ids: string[]): Promise<DevBookRecord[]> {
+    if (ids.length === 0) return [];
+    const found = await parseRequest(
+        "GET",
+        searchedFieldsQuery({ objectId: { $in: ids } }, ids.length)
+    );
+    const books: DevBookRecord[] = found.results ?? [];
+    const missing = ids.filter((id) => !books.some((b) => b.objectId === id));
+    if (missing.length)
+        throw new Error(`dev has no books with the ids ${missing.join(", ")}`);
+    return books;
+}
+
+/**
+ * The most recently changed books on dev that the site lists (in circulation, not drafts, with
+ * files), with the fields that a search's facets match, so that a test can take from them values
+ * that dev's books have.
+ */
+export async function sampleDevBooks(count: number): Promise<DevBookRecord[]> {
+    const where = {
+        inCirculation: true,
+        draft: false,
+        rebrand: false,
+        baseUrl: { $exists: true },
+    };
+    const found = await parseRequest(
+        "GET",
+        `${searchedFieldsQuery(where, count)}&order=-updatedAt`
+    );
+    return found.results ?? [];
+}
