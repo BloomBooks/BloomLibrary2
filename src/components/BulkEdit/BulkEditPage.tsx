@@ -127,6 +127,7 @@ const BulkEditPage: React.FunctionComponent<IBulkEditPageProps> = observer(
                 `}
             >
                 <div
+                    data-testid="bulk-edit-operation"
                     css={css`
                         display: flex;
                         margin-bottom: 10px;
