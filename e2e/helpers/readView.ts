@@ -11,6 +11,12 @@ function player(page: Page): FrameLocator {
     return page.frameLocator("iframe");
 }
 
+/** The folder that the player was loaded from, which tells which of the site's copies it is. */
+export async function getPlayerFolder(page: Page): Promise<string> {
+    const src = await page.locator("iframe").getAttribute("src");
+    return new URL(".", new URL(src ?? "", page.url())).pathname;
+}
+
 /** The page that the player shows now. */
 function shownPage(page: Page): Locator {
     return player(page).locator(".swiper-slide-active .bloom-page");
@@ -41,6 +47,22 @@ export async function getShownPageId(page: Page): Promise<string> {
 export async function openReadView(page: Page, bookId: string): Promise<void> {
     await page.goto(`/book/${bookId}`);
     await page.getByRole("button", { name: /^READ/ }).first().click();
+    await waitForPlayerToStart(page, bookId);
+}
+
+/**
+ * Open the book's READ view by its own address, as a link to it does, without the book's page.
+ * Returns when the player shows a page and has finished starting the book, as openReadView does.
+ */
+export async function openReadViewByAddress(
+    page: Page,
+    bookId: string
+): Promise<void> {
+    await page.goto(`/player/${bookId}`);
+    await waitForPlayerToStart(page, bookId);
+}
+
+async function waitForPlayerToStart(page: Page, bookId: string): Promise<void> {
     await expect(
         shownPage(page),
         `READ of the book ${bookId} should show a page`

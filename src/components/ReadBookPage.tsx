@@ -10,6 +10,8 @@ import React, {
 import { useGetBookDetail } from "../connection/LibraryQueryHooks";
 import { Book } from "../model/Book";
 import { getUrlOfHtmlOfDigitalVersion } from "../model/BookUrlUtils";
+import { getBloomPlayerPath } from "../model/BloomPlayerChoice";
+import { getDataSource } from "../connection/DataSource";
 import { useHistory, useLocation } from "react-router-dom";
 import { useTrack } from "../analytics/Analytics";
 import { getBookAnalyticsInfo } from "../analytics/BookAnalyticsInfo";
@@ -348,9 +350,9 @@ const ReadBookPage: React.FunctionComponent<IReadBookPageProps> = (props) => {
           ) || "working"
         : "working"; // url=working shows a loading icon
 
-    // use the bloomplayer.htm we copy into our public/ folder, where CRA serves from
+    // use one of the copies of bloom-player that copyInBloomPlayer puts in our public/ folder
     // TODO: this isn't working with react-router, but I don't know how RR even gets run inside of this iframe
-    const bloomPlayerUrl = "/bloom-player/bloomplayer.htm";
+    const bloomPlayerUrl = getBloomPlayerPath(book?.tags, getDataSource());
 
     const langParam = contextLangTag ? `&lang=${contextLangTag}` : "";
 
