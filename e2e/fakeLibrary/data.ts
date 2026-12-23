@@ -64,6 +64,40 @@ export interface FakeLibraryData {
     readingStats?: Partial<Record<ReadingStatsEndpoint, ReadingStatsRow[]>>;
 }
 
+/**
+ * A made-up user of the fake library, whom the browser can be signed in as (FakeLibrary.signIn).
+ * No real server knows the user: its email is at example.invalid, and its Firebase token and Parse
+ * session token are made up, so a request that carried them anywhere but the fake would have no
+ * right to change anything.
+ */
+export interface FakeUser {
+    /** Its record's id in Parse's `_User` class. */
+    objectId: string;
+    email: string;
+    /** Its id in Firebase. */
+    firebaseUid: string;
+    /** The token that Firebase gives the site for it, which the site hands to Parse. */
+    firebaseIdToken: string;
+    /** The session token that Parse gives the site for it. */
+    sessionToken: string;
+    /** Whether Parse's "moderator" role holds it. */
+    moderator: boolean;
+}
+
+/** A made-up user; a moderator when `moderator` is true. */
+export function fakeUser(options: { moderator?: boolean } = {}): FakeUser {
+    const objectId = newObjectId("U");
+    const role = options.moderator ? "moderator" : "user";
+    return {
+        objectId,
+        email: `made-up-${role}-${objectId.toLowerCase()}@example.invalid`,
+        firebaseUid: `made-up-firebase-uid-${objectId}`,
+        firebaseIdToken: `made-up-firebase-id-token-${objectId}`,
+        sessionToken: `r:made-up-session-token-${objectId}`,
+        moderator: !!options.moderator,
+    };
+}
+
 /** A row of `per-day` reading statistics: the Bloom Reader sessions on one day (YYYY-MM-DD). */
 export function fakeDailyReaderSessions(
     date: string,

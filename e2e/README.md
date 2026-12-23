@@ -132,11 +132,42 @@ test("...", async ({ page, fakeLibrary }) => {
   whatever the filter; an endpoint with none declared answers with no rows.
 - **A request that the fake cannot answer fails the test**, which lists its URL and the reason: an
   unknown Parse class or operator, a Contentful query parameter, a book file other than a
-  thumbnail, any write, and any request to another server. So a page that starts depending on
+  thumbnail, any write that the test did not turn on (see "Changing books" below), and any request
+  to another server. So a page that starts depending on
   something new is noticed, rather than becoming flaky. Requests for analytics, error reporting
   and web fonts are blocked without failing the test.
 - **The fake never reads or writes the real servers.** In particular, nothing a test declares
   reaches production's or dev's Contentful or Parse.
+
+### A made-up user
+
+`fakeLibrary.signIn(fakeUser({ moderator: true }))` makes every page that the browser opens from
+then on start signed in as a made-up user, as a browser does that a person signed in on: the
+fixture stores the user where Firebase keeps a signed-in user, and the fake answers Firebase's
+lookup of that user, Parse's login (`functions/bloomLink`, `users`), which gives the site a
+made-up session token, and Parse's question whether the user is a moderator (`roles`). The
+site's own sign-in code runs unchanged. No real server knows the user: its email is at
+`example.invalid`, its tokens are made up, and no test reads or uses any account's password. A
+request that escaped the fake would therefore carry no right to change anything.
+
+### Changing books
+
+The fake refuses every write. A test of a page that changes books, such as
+`bulkEdit.e2e.ts`, turns on writes with `fakeLibrary.acceptBookWrites()`. From then on the
+fake accepts a PUT of a book's record only when the book is one that the test declared and
+the request carries the signed-in made-up user's session token; it changes the fake's own copy
+of the book in the test's memory, and any other write still fails the test.
+`fakeLibrary.savedBook(book)` gives the book as the fake holds it now, and
+`fakeLibrary.bookWrites()` every change that it accepted. The fake still blocks every request
+to any server but the local dev server, so nothing that such a test does reaches a real
+database. A test that turns on writes blocks service workers (`test.use({ serviceWorkers:
+"block" })`), since Playwright's routes may not see a service worker's requests;
+`acceptBookWrites` refuses to turn them on otherwise. `fakeLibraryWrites.e2e.ts` checks this
+guard: with writes on, a write to a Parse server that the fake does not stand in for is
+blocked and reported, and so is a write without writes on, a write of a book that the test
+did not declare, and a write without the made-up user's session token. A test of the fake
+itself takes the problems that it expects with `fakeLibrary.takeProblems()`, so that they do
+not fail it.
 
 To find out what a page asks for before testing it on the fake library, record its requests
 against dev (Playwright's `page.on("requestfinished")`), and give the fake whatever it lacks.
@@ -269,7 +300,9 @@ When you change markup that a helper reads, update the helper in the same PR.
 | `devSite.ts` | The suite's address (`dev.localhost:5175`), and each data source's parse server. |
 | `fixtures.ts` | `test` and `expect`, with the guard that keeps every test off production's books, and the `devBooks` fixture: `make(state, owner?)`, which writes a book on dev in that state, owned by `tester` or the account named, and deletes it after the test, and `findHarvestedBookWithPdf()`. |
 | `helpers/account.ts` | `signInAs(page, account)`, which signs in as one of the test accounts through the user menu and FirebaseUI's email form, and skips the test when its password is not set; `signInAsTestAccount(page)` for `tester`; `kCollectionEditorBookshelf`. |
-| `fakeLibrary/` | The fake library (see "The fake library" above): `data.ts`, its builders `fakeLanguage`, `fakeBook`, `fakeCollection`, and the reading statistics rows `fakeDailyReaderSessions`, `fakeCityReads`, `fakeBookReadingStats`; `fakeLibrary.ts`, which answers the browser's requests; `parseQuery.ts` and `contentfulQuery.ts`, which run a query on the declared data. `fixtures.ts` gives it to a test as `fakeLibrary`. |
+| `fakeLibrary/` | The fake library (see "The fake library" above): `data.ts`, its builders `fakeLanguage`, `fakeBook`, `fakeCollection`, `fakeUser` (a made-up user to sign in), and the reading statistics rows `fakeDailyReaderSessions`, `fakeCityReads`, `fakeBookReadingStats`; `fakeLibrary.ts`, which answers the browser's requests; `parseQuery.ts` and `contentfulQuery.ts`, which run a query on the declared data. `fixtures.ts` gives it to a test as `fakeLibrary`. |
+| `helpers/bulkEditPage.ts` | The Bulk Edit page: `openBulkEditPage(page, search?)`, whose search filters the grid and so the books that an operation changes; `runBulkEdit(page, edit)`, which chooses the operation, ticks the panel's checkbox that the edit names, arms the panel, types the value and presses the button, and returns when the page has finished; `prepareBulkEdit(page, edit)`, the same without pressing the button; `isBulkEditActionEnabled(page)`; `getBulkEditFilterWarning(page)`; `getBulkEditNotice(page)`, the notice that the page shows in place of the panel to anyone but a moderator; `isBulkEditOperationChooserShown(page)`. |
+| `helpers/parseWrites.ts` | For tests of the fake library: `sendBookChangeFromPage(page, request)`, which sends a change of a book from the page as the site does, to the fake's Parse server or another host, and returns what became of it; `bookChangeUrl(request)`. |
 | `helpers/bloomApi.ts` | `letSiteAskBloomApiAboutPermissions(context)`, which lets the page get the Bloom API's answer about a book's permissions. |
 | `helpers/book.ts` | `findFirstSearchResult(page, text)`, a book's id; `findSearchResults(page, text, count)`, the ids of the first books that a search shows (the text may hold facets, such as `feature:widget`); `giveBookTitle(page, bookId, title)`, which makes the site see a book with that title; `getBookPageTitle(page)`. |
 | `helpers/collectionPage.ts` | A collection's page: `openCollectionPage(page, urlKey)`; `getBookRows(page)`, each row's heading and book titles; `getAllBookTitles(page)`; `getBooksAndLanguagesCount(page)`, the banner's "N books in M languages"; `getCollectionCards(page)`, each card's label and book count (a by-language-cards page's languages); `openCollectionCard(page, label)`. |
@@ -297,3 +330,5 @@ When you change markup that a helper reads, update the helper in the same PR.
 | `readQuizAnswers.e2e.ts` | 747, Comprehension Buttons Navigate Page: a quiz served from `testBooks/quiz` in READ, answered with the mouse and a finger on an emulated touch screen; Bloom Reader and real phones and tablets stay for a person |
 | `byLanguageGroups.e2e.ts` | none: a collection's by-language rows and by-language cards, on the fake library (BL-17487) |
 | `statsRequests.e2e.ts` | none: how often a collection's statistics page asks for reading statistics, and that it is not rebuilt when its address changes, on the fake library (BL-17534) |
+| `fakeLibraryWrites.e2e.ts` | none: the fake library's guard on writes, which keeps the tests that change books away from every real database |
+| `bulkEdit.e2e.ts` | none: the Bulk Edit page, on the fake library with a made-up moderator: what each operation saves in the books that the filter finds and in no other book, and who may use it |

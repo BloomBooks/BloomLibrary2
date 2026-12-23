@@ -53,6 +53,7 @@ export const BulkEditPanel: React.FunctionComponent<{
     return (
         (user?.moderator && (
             <div
+                data-testid="bulk-edit-panel"
                 css={css`
                     background-color: ${working
                         ? "lightGrey"
