@@ -57,6 +57,32 @@ async function waitForCollectionShown(page: Page): Promise<void> {
  * stays unrendered.
  */
 async function revealLazyContent(page: Page): Promise<void> {
+    await revealLazyPlaceholders(page);
+    await scrollEveryCardRowToItsEnd(page);
+    await revealLazyPlaceholders(page);
+}
+
+/**
+ * Press the Next arrow of every one-line row of cards (CardSwiper.tsx) until the row shows its last
+ * card, as a person does to see the whole row. Such a row draws only the cards that have been in
+ * view, and leaves out all but its first 20 until it is scrolled, so a reader that did not scroll
+ * would see only the first few.
+ */
+async function scrollEveryCardRowToItsEnd(page: Page): Promise<void> {
+    const kNextArrow =
+        "li[role='region'] .swiper-button-next:not(.swiper-button-disabled):not(.swiper-button-lock)";
+    for (let press = 0; press < 500; press++) {
+        const next = page.locator(kNextArrow).first();
+        if ((await next.count()) === 0) return;
+        await next.scrollIntoViewIfNeeded();
+        await next.click();
+    }
+    throw new Error(
+        "A row of cards still offered its Next arrow after 500 presses."
+    );
+}
+
+async function revealLazyPlaceholders(page: Page): Promise<void> {
     // BookGroup's own placeholder, and react-lazyload's default one around a book card. A row
     // that renders can bring placeholders of its own for its book cards, so the helper waits for
     // each placeholder it scrolled to to go, rather than for the number of them to fall.
@@ -243,6 +269,75 @@ export async function openCollectionCard(
         throw new Error(
             `The page has no card labelled "${label}". Its cards: ${
                 labels.map((l) => `"${l}"`).join(", ") || "none"
+            }`
+        );
+    }
+    const target = new URL(
+        (await card.first().getAttribute("href")) ?? "",
+        page.url()
+    ).href;
+    await card.first().click();
+    await page.waitForURL(target);
+    await waitForCollectionShown(page);
+}
+
+/**
+ * The number in the page's "N books": the banner's count on a collection's page (unless its layout
+ * reports books and languages instead, as by-language does), or the count under the breadcrumbs on
+ * a page of a part of a collection, such as one that a "More" card opens. Undefined until the page
+ * shows it.
+ */
+export async function getBookCount(page: Page): Promise<number | undefined> {
+    const pattern = /^\s*([\d,]+) books?\s*$/;
+    const counts = await page
+        .getByRole("main")
+        .getByText(pattern)
+        .evaluateAll((elements) =>
+            elements
+                // A card that leads to another collection shows that collection's count.
+                .filter((element) => !element.closest(".book-count"))
+                .map((element) => element.textContent ?? "")
+        );
+    if (counts.length === 0) return undefined;
+    return Number(pattern.exec(counts[0])![1].replace(/,/g, ""));
+}
+
+// The card that ends a row of books that has more than it shows (MoreCard.tsx).
+const kMoreCardText = "See more of these books.";
+
+function bookRow(page: Page, heading: string) {
+    return page.locator(`li[role='region'][aria-label="${heading}"]`);
+}
+
+/** The headings of the rows of books that end with a "More" card, top to bottom. */
+export async function getRowsWithMoreCard(page: Page): Promise<string[]> {
+    await revealLazyContent(page);
+    return page
+        .locator("li[role='region']")
+        .filter({
+            has: page.getByRole("link", { name: kMoreCardText, exact: true }),
+        })
+        .evaluateAll((rows) =>
+            rows.map((row) => (row.getAttribute("aria-label") ?? "").trim())
+        );
+}
+
+/**
+ * Click the "More" card at the end of the row headed `heading`, as a person does to see all of
+ * the row's books. Returns when the page that it opens shows its collection. Fails naming the rows
+ * that have a "More" card when that row has none.
+ */
+export async function openMoreCard(page: Page, heading: string): Promise<void> {
+    await revealLazyContent(page);
+    const card = bookRow(page, heading).getByRole("link", {
+        name: kMoreCardText,
+        exact: true,
+    });
+    if ((await card.count()) === 0) {
+        const rows = await getRowsWithMoreCard(page);
+        throw new Error(
+            `The row "${heading}" has no "More" card. The rows that have one: ${
+                rows.map((r) => `"${r}"`).join(", ") || "none"
             }`
         );
     }

@@ -252,6 +252,9 @@ export interface FakeCollectionOptions {
     filter?: Record<string, unknown>;
     /** How each row orders its books (Contentful's `bookSortOrder`). */
     bookSortOrder?: BookOrderingScheme;
+    /** Its child collections, in the order that Contentful lists them. Each must be in the
+     * library too. */
+    childCollections?: ContentfulItem[];
     /** Any other fields of the entry, as Contentful sends them. */
     fields?: Record<string, unknown>;
 }
@@ -265,6 +268,13 @@ export function fakeCollection(options: FakeCollectionOptions): ContentfulItem {
         ...(options.filter ? { filter: options.filter } : {}),
         ...(options.bookSortOrder
             ? { bookSortOrder: options.bookSortOrder }
+            : {}),
+        ...(options.childCollections
+            ? {
+                  childCollections: options.childCollections.map((child) =>
+                      link("Entry", child.sys.id)
+                  ),
+              }
             : {}),
         ...options.fields,
     });

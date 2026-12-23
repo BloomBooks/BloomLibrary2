@@ -92,6 +92,11 @@ export interface BookState {
     /** The book's tags, such as `bookshelf:<url key>`, which puts it on that bookshelf; none by
      * default. */
     tags?: string[];
+    /** Whether the book is a draft, which the site lists nowhere; not by default. */
+    draft?: boolean;
+    /** Whether the book is in circulation; it is by default. One out of circulation is listed
+     * nowhere, and dev's harvester leaves it alone too. */
+    inCirculation?: boolean;
 }
 
 function headers(sessionToken?: string): Record<string, string> {
@@ -245,7 +250,8 @@ async function fillInMadeBook(
             baseUrl,
             harvestState: state.harvestState ?? "Done",
             harvestLog: state.harvestLog ?? [],
-            inCirculation: true,
+            inCirculation: state.inCirculation ?? true,
+            draft: state.draft ?? false,
             // The harvester also takes a book in circulation that a harvester older than itself
             // harvested, or that no harvester did, whatever its harvestState. A version that no
             // harvester will reach keeps dev's harvester from replacing the state that the test
