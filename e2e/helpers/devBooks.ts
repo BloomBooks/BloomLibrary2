@@ -499,3 +499,25 @@ export async function sampleDevBooks(count: number): Promise<DevBookRecord[]> {
     );
     return found.results ?? [];
 }
+
+/** What a book's record on dev says about its harvest, and whether it is in circulation. */
+export interface DevBookHarvest {
+    harvestState?: string;
+    harvesterMajorVersion?: number;
+    harvestStartedAt?: unknown;
+    inCirculation?: boolean;
+}
+
+/** The harvest fields of the record of a book on dev, read from the test's own process. */
+export async function readDevBookHarvest(id: string): Promise<DevBookHarvest> {
+    const found = await parseRequest(
+        "GET",
+        `classes/books?keys=harvestState,harvesterMajorVersion,harvestStartedAt,inCirculation&where=${encodeURIComponent(
+            JSON.stringify({ objectId: id })
+        )}`
+    );
+    const record = found.results?.[0];
+    if (!record) throw new Error(`dev has no book with the id ${id}`);
+    const { objectId, createdAt, updatedAt, ...fields } = record;
+    return fields;
+}
