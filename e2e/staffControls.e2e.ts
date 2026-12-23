@@ -23,6 +23,7 @@ import {
     markStaffRebrand,
     openStaffControls,
     reloadBookPageStayingIfAsked,
+    removeStaffChoice,
     requestHarvesting,
     saveStaffChanges,
     typeInStaffField,
@@ -84,17 +85,19 @@ test("only a moderator sees Staff Controls on a book's page", async ({
     await openStaffControls(page, book.id);
 });
 
-// Values that dev's tables have (a feature key, a language), so that saving them adds nothing to
-// those tables.
 const kChanged = {
     title: "E2E test book retitled by a moderator",
     summary: "A summary that a moderator wrote.",
     notes: "A note that a moderator left.",
     keywords: "e2ekeyword Moderated",
     publisher: "E2E Test Publisher",
-    level: "3",
 };
-const kFeatureToAdd = "motion";
+// The made book borrows a harvested book's languages, features and level, which differ from book
+// to book. So the test adds a language and a feature that the book lacks, and chooses a level that
+// it does not have. The languages are in dev's language table, and the features are the ones that
+// the Features chooser offers, so saving them adds nothing to dev's tables.
+const kLanguageCodes = ["fr", "es", "tpi", "sw"];
+const kFeatures = ["motion", "activity"];
 
 test("a moderator changes each of a book's fields under Staff Controls, and Save keeps them", async ({
     page,
@@ -108,11 +111,16 @@ test("a moderator changes each of a book's fields under Staff Controls, and Save
     await signInAs(page, "moderator");
     await openStaffControls(page, book.id);
     const before = await getStaffFields(page);
-    expect(
-        before.features,
-        "The made book should start without the feature"
-    ).not.toContain(kFeatureToAdd);
     expect(before.rebrand).toBe(false);
+    const levelToChoose = before.level === "3" ? "2" : "3";
+    const languageToAdd = kLanguageCodes.find(
+        (code) => !before.languages.some((l) => l.endsWith(` (${code})`))
+    )!;
+    const featureToAdd = kFeatures.find((f) => !before.features.includes(f));
+    // A book that has every feature that the chooser offers loses one instead.
+    const featuresAfter = featureToAdd
+        ? [...before.features, featureToAdd].sort()
+        : before.features.filter((f) => f !== kFeatures[0]);
     expect(await isStaffSaveEnabled(page)).toBe(false);
 
     await typeInStaffField(page, "Title", kChanged.title);
@@ -120,18 +128,15 @@ test("a moderator changes each of a book's fields under Staff Controls, and Save
     await typeInStaffField(page, "Notes", kChanged.notes);
     await typeInStaffField(page, "Keywords", kChanged.keywords);
     await typeInStaffField(page, "Publisher", kChanged.publisher);
-    await chooseStaffLevel(page, kChanged.level);
-    // A language that the book is not in yet: dev's language table has French and Spanish.
-    const languageToAdd = before.languages.some((l) => / \(fr\)$/.test(l))
-        ? { typed: "Spanish", option: / \(es\)$/ }
-        : { typed: "French", option: / \(fr\)$/ };
+    await chooseStaffLevel(page, levelToChoose);
     const addedLanguage = await addStaffChoice(
         page,
         "Languages",
-        languageToAdd.typed,
-        languageToAdd.option
+        `(${languageToAdd})`,
+        new RegExp(` \\(${languageToAdd}\\)$`)
     );
-    await addStaffChoice(page, "Features", kFeatureToAdd);
+    if (featureToAdd) await addStaffChoice(page, "Features", featureToAdd);
+    else await removeStaffChoice(page, "Features", kFeatures[0]);
     await markStaffRebrand(page, true);
     expect(
         await isStaffSaveEnabled(page),
@@ -141,7 +146,7 @@ test("a moderator changes each of a book's fields under Staff Controls, and Save
     const saved = await saveStaffChanges(page);
     expect(saved.title).toBe(kChanged.title);
     expect(saved.keywords).toEqual(["e2ekeyword", "Moderated"]);
-    expect(saved.tags).toContain(`level:${kChanged.level}`);
+    expect(saved.tags).toContain(`level:${levelToChoose}`);
 
     await openStaffControls(page, book.id);
     const after = await getStaffFields(page);
@@ -155,9 +160,9 @@ test("a moderator changes each of a book's fields under Staff Controls, and Save
         notes: kChanged.notes,
         keywords: kChanged.keywords,
         publisher: kChanged.publisher,
-        level: kChanged.level,
+        level: levelToChoose,
         languages: [...before.languages, addedLanguage],
-        features: [...before.features, kFeatureToAdd].sort(),
+        features: featuresAfter,
         rebrand: true,
     });
 });
