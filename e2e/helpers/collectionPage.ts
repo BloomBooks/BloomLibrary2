@@ -108,6 +108,83 @@ export async function getAllBookTitles(page: Page): Promise<string[]> {
     return (await getBookRows(page)).flatMap((row) => row.books);
 }
 
+/** The ids of every book on the page, from their links, each once, top to bottom. */
+export async function getAllBookIds(page: Page): Promise<string[]> {
+    await revealLazyContent(page);
+    const hrefs = await page
+        .getByRole("main")
+        .locator("li[role='region'] a[href*='/book/']")
+        .evaluateAll((links) =>
+            links.map((link) => link.getAttribute("href") ?? "")
+        );
+    return [
+        ...new Set(
+            hrefs.map((href) => href.match(/\/book\/([^/?#]+)/)?.[1] ?? "")
+        ),
+    ].filter((id) => id);
+}
+
+/** One of the page's breadcrumbs: its text, and whether it is a link to its page. */
+export interface Breadcrumb {
+    label: string;
+    isLink: boolean;
+}
+
+// The breadcrumbs (Breadcrumbs.tsx) are a list whose first item is the link "Home".
+function breadcrumbList(page: Page) {
+    return page
+        .getByRole("main")
+        .getByRole("list")
+        .filter({
+            has: page.getByRole("link", { name: "Home", exact: true }),
+        })
+        .first();
+}
+
+/** The page's breadcrumbs, from "Home" on. */
+export async function getBreadcrumbs(page: Page): Promise<Breadcrumb[]> {
+    return breadcrumbList(page)
+        .locator(":scope > li")
+        .evaluateAll((items) =>
+            items.map((item) => ({
+                label: (item.textContent ?? "").trim(),
+                isLink: !!item.querySelector("a"),
+            }))
+        );
+}
+
+/**
+ * Click the breadcrumb `label`, as a person does to go back to that page. Returns when the page
+ * that it leads to has loaded: a collection's page shows its own breadcrumbs, and the home page
+ * (the breadcrumb "Home") shows none. Fails, naming the breadcrumbs, when none is a
+ * link with that label.
+ */
+export async function openBreadcrumb(page: Page, label: string): Promise<void> {
+    const link = breadcrumbList(page).getByRole("link", {
+        name: label,
+        exact: true,
+    });
+    if ((await link.count()) === 0) {
+        const crumbs = await getBreadcrumbs(page);
+        throw new Error(
+            `No breadcrumb links to "${label}"; the breadcrumbs are: ${crumbs
+                .map((c) => `${c.label}${c.isLink ? "" : " (not a link)"}`)
+                .join(" › ")}`
+        );
+    }
+    const addressBefore = page.url();
+    await link.click();
+    await expect
+        .poll(() => page.url(), {
+            message: `The breadcrumb "${label}" should open its page`,
+        })
+        .not.toBe(addressBefore);
+    // The home page shows no breadcrumbs; every other collection's page does once it has loaded.
+    if (new URL(page.url()).pathname === "/")
+        await expect(page.getByRole("main")).toBeVisible();
+    else await waitForCollectionShown(page);
+}
+
 /**
  * The numbers in the banner's "N books in M languages", which a by-language page shows; undefined
  * until it shows them.
