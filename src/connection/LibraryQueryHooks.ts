@@ -9,6 +9,7 @@ import {
 } from "./ApiConnection";
 import { retrieveBookData } from "./LibraryQueries";
 import { Book, createBookFromParseServerData } from "../model/Book";
+import { getLinkedBookQuery } from "../model/linkedBook";
 import { useContext, useMemo, useEffect, useState } from "react";
 import { CachedTablesContext } from "../model/CacheProvider";
 import {
@@ -1748,6 +1749,39 @@ export interface IUserBookPermissions {
     editSurfaceMetadata: boolean;
     editAllMetadata: boolean;
 }
+/** What says who may review a book: see useReviewLogin. */
+interface IReviewableBook {
+    id: string;
+    draft: boolean;
+    uploader?: { username: string };
+}
+/** The book that a link to this bookInstanceId opens in READ. */
+export function useGetLinkedBook(
+    bookInstanceId: string | undefined
+): IReviewableBook | undefined {
+    const { response, loading, error } = useAxios({
+        url: `${getConnection().url}classes/books`,
+        method: "GET" as const,
+        // With no trigger, useAxios asks nothing.
+        trigger: bookInstanceId,
+        options: {
+            headers: getConnection().headers,
+            params: {
+                ...getLinkedBookQuery(
+                    bookInstanceId ?? "",
+                    "bookInstanceId,draft,uploader"
+                ),
+                include: "uploader",
+            },
+        },
+    });
+    const found = response?.["data"]?.["results"]?.[0];
+    // The response can still be the one about the book before this one.
+    if (loading || error || !found || found.bookInstanceId !== bookInstanceId)
+        return undefined;
+    return { ...found, id: found.objectId };
+}
+
 export function useGetPermissions(
     isUserLoggedIn: boolean,
     bookDatabaseId: string

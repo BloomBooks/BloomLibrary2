@@ -146,9 +146,11 @@ export async function connectParseServer(
                         // I don't see any reason to pretend a non-editor login was successful if email
                         // is missing, either. And it simplifies the code to just check up front.
                         if (userData.sessionToken && userData.email) {
-                            LoggedInUser.current = new User(userData);
+                            // Setting LoggedInUser.current at once runs whatever watches it, and
+                            // that may use the session token, so the token comes first.
                             connection.headers["X-Parse-Session-Token"] =
                                 userData.sessionToken;
+                            LoggedInUser.current = new User(userData);
 
                             if (isForEditor()) {
                                 informEditorOfSuccessfulLogin(

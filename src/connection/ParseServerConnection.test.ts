@@ -1,4 +1,5 @@
 import axios from "axios";
+import { autorun } from "mobx";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { connectParseServer, getConnection } from "./ParseServerConnection";
 import { LoggedInUser } from "./LoggedInUser";
@@ -106,6 +107,20 @@ describe("connectParseServer", () => {
             undefined,
         ]);
         expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it("has the session token ready for whatever watches for the user", async () => {
+        fakeParseServer({ userExists: true });
+        const tokensSeen: Array<string | undefined> = [];
+        const stopWatching = autorun(() => {
+            if (LoggedInUser.current)
+                tokensSeen.push(
+                    getConnection().headers["X-Parse-Session-Token"]
+                );
+        });
+        const user = await connectParseServer("jwt", email);
+        stopWatching();
+        expect(tokensSeen).toEqual([user.sessionToken]);
     });
 
     it("succeeds and tells Bloom the email when the login creates the user", async () => {
