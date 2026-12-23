@@ -160,12 +160,12 @@ is small enough for one worker to test in one pull request.
 
 | Behavior | State | Test now | Cost | Backend | Sources |
 | --- | --- | --- | --- | --- | --- |
-| The uploader of a book, and a user whom the Bloom API allows to change it, see "You have permission to modify this book"; others do not. | partly | `myBooksPermission.e2e.ts` checks the uploader, and another's book; the API's answer fails in that test, so nothing checks a user whom the API allows | high | functions | `components/BookDetail/BookOwnerControlsBox.tsx`, `connection/LibraryQueryHooks.ts` (`useGetPermissions`) |
+| The uploader of a book, and a user whom the Bloom API allows to change it, see "You have permission to modify this book"; others do not. | tested | `myBooksPermission.e2e.ts` checks the uploader, and another's book; `bookOwnerControls.e2e.ts`: a collection editor whom the API allows to change a book on their bookshelf sees the notice, and does not see it on another's book off their bookshelf | high | functions | `components/BookDetail/BookOwnerControlsBox.tsx`, `connection/LibraryQueryHooks.ts` (`useGetPermissions`) |
 | "Download into Bloom for editing" shows to a regular user on their own books, a collection editor on their collection's books and their own, and a moderator on every book. | tested | `downloadForEditingPermissions.e2e.ts` | high | functions | `components/BookDetail/BookOwnerControlsBox.tsx` |
-| "Download into Bloom for editing" hands the book to Bloom for editing, and "Try downloading it again" does the same. | none | | high | page | `components/BookDetail/DownloadToBloomButton.tsx`, `components/BookDetail/DownloadingShellbookDialog.tsx` |
-| The uploader can mark the book a draft, which takes it out of every list but My Books, and back. | none | | high | books | `components/BookDetail/BookOwnerControlsBox.tsx` |
-| The uploader can hide or show each of the book's files (PDF, ePUB, BloomPUB, READ, shellbook), and the control shows when the harvester or a moderator already hid one. | none | | high | books | `components/BookDetail/ArtifactVisibilityPanel/*`, `model/ArtifactVisibilitySettings.ts` |
-| The uploader, a user whom the API allows, or a moderator can delete the book after confirming, and it is gone from the library. | none | | high | functions | `components/BookDetail/DeleteButton.tsx`, `connection/LibraryQueryHooks.ts` (`deleteBook`) |
+| "Download into Bloom for editing" hands the book to Bloom for editing, and "Try downloading it again" does the same. | tested | `bookOwnerControls.e2e.ts`: the uploader presses it, goes past "Almost there…", and "Here it comes!" shows; each press hands Bloom (without starting it) a bloom://localhost/order link with the book's S3 folder, its title, minVersion 6.0, forEdit and its database id | high | page | `components/BookDetail/DownloadToBloomButton.tsx`, `components/BookDetail/DownloadingShellbookDialog.tsx` |
+| The uploader can mark the book a draft, which takes it out of every list but My Books, and back. | tested | `bookOwnerControls.e2e.ts`: on dev, the Draft box is still ticked (and then unticked) when the page is loaded again; the draft leaves a topic's page and stays in My Books, and comes back to the topic's page | high | books | `components/BookDetail/BookOwnerControlsBox.tsx` |
+| The uploader can hide or show each of the book's files (PDF, ePUB, BloomPUB, READ, shellbook), and the control shows when the harvester or a moderator already hid one. | tested | `bookOwnerControls.e2e.ts`: on dev, the uploader hides all five, and each still says Hide when the page is loaded again, while the page offers no READ, no Translate button and greyed-out downloads; then shows them all again. A PDF that a moderator hid and an ePUB that the harvester hid show "Automatic (Hide)" with who decided, and the uploader's Show brings the PDF back | high | books | `components/BookDetail/ArtifactVisibilityPanel/*`, `model/ArtifactVisibilitySettings.ts` |
+| The uploader, a user whom the API allows, or a moderator can delete the book after confirming, and it is gone from the library. | tested | `bookOwnerControls.e2e.ts`: the uploader, a moderator, and a collection editor on a book on their bookshelf each see Delete; Cancel leaves the book on dev; confirming deletes it through the Bloom API, its page then says it cannot be found, and its topic's page no longer lists it | high | functions | `components/BookDetail/DeleteButton.tsx`, `connection/LibraryQueryHooks.ts` (`deleteBook`) |
 
 ## Book settings: moderators (Staff Controls)
 
@@ -242,8 +242,9 @@ the backend as much as the pages above, so the rows say what is checked.
   the test on the first one. The statistics endpoints are api.bloomlibrary.org's; they keep
   working while the functions move only if the addresses and the request's shape stay the same,
   and the request carries a Parse query (`$regex`, `$score`; item C3 of `SWITCHOVER-READINESS.md`).
-- **Books that a test makes on dev** (`downloadForEditingPermissions`, `missingFontNotice`,
-  `myBooksPermission`, `staffControlsTags`, `readQuizAnswers`, `readViewLinks`): the `devBooks`
+- **Books that a test makes on dev** (`bookOwnerControls`, `downloadForEditingPermissions`,
+  `missingFontNotice`, `myBooksPermission`, `staffControlsTags`, `readQuizAnswers`,
+  `readViewLinks`): the `devBooks`
   fixture writes and deletes Parse records with Parse's REST API, signed in as the test accounts,
   and keeps dev's harvester off them with a harvester version that Parse holds. A site that reads
   from Supabase does not see those books until the sync copies them, and the sync (E4 in
@@ -261,7 +262,8 @@ the backend as much as the pages above, so the rows say what is checked.
 - **Sign-in and permissions**: `helpers/account.ts` signs in through FirebaseUI, then Parse.
   Pull request 621 keeps Parse for sign-in, so these run until the auth milestone.
   `letSiteAskBloomApiAboutPermissions` sends Parse's session token to the API's
-  `/books/<id>/permissions`, which pull request 21 of bloom-core-supabase ports.
+  `/books/<id>/permissions`, which pull request 21 of bloom-core-supabase ports, and
+  `letSiteDeleteBooksThroughBloomApi` sends it to the API's `DELETE /books/<id>`.
 - **Unit tests**: `connection/LibraryQueryHooks.test.ts` runs Parse queries on a Parse unit-test
   server, and `connection/SplitString.test.ts` and `connection/LibraryQueryHooksFast.test.ts`
   check the Parse query that a search builds. The Supabase branch adds tests of its own query

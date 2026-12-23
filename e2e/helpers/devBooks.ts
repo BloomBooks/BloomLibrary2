@@ -36,6 +36,10 @@ const kDevUploadBucketUrl =
 /** The updateSource of the empty record that Bloom's uploads, and makeDevBook, create first. */
 const kCreatingUpdateSource = "BloomDesktop via API";
 
+/** The updateSource that the site writes when a person changes a book on its page
+ * (src/connection/LibraryUpdates.ts). */
+const kSiteUpdateSource = "libraryUserControl";
+
 /** A tag on that empty record, until it is filled in, that tells it from one of Bloom's own
  * uploads: BloomDesktop's end-to-end suite uploads books as the same test account. */
 const kHalfMadeTag = "bloomlibrary2-e2e:half-made";
@@ -298,6 +302,15 @@ export async function deleteBooksLeftBehind(
             { updateSource: kMadeBookUpdateSource },
             // A run stopped between makeDevBook's two writes leaves the first one's record.
             { updateSource: kCreatingUpdateSource, tags: kHalfMadeTag },
+            // A test that changed the book through the site's own controls leaves the
+            // updateSource that the site writes, which a person's change writes too. Only a made
+            // book claims a harvester version that no harvester reaches, and the site never
+            // writes that field.
+            {
+                updateSource: kSiteUpdateSource,
+                harvesterMajorVersion: kHarvesterVersionNoneReaches,
+                title: { $regex: `^${kMadeBookTitlePrefix}` },
+            },
         ],
         createdAt: {
             $lt: {
