@@ -404,6 +404,10 @@
         "description": "",
         "message": "Download PDF"
     },
+    "book.download.sessionRejected": {
+        "description": "Shown when a download of a book file fails because the server could not confirm that the request came from a real browser. Clicking OK tries again.",
+        "message": "Sorry, Bloom Library could not confirm that this download request came from a person using a web browser. Click OK to try again."
+    },
     "book.artifacts.epub": {
         "description": "",
         "message": "Download ePUB"

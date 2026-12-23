@@ -38,7 +38,11 @@ export const BookExtraPanels: React.FunctionComponent<{
                     >
                         Formats
                     </h2>
-                    <Accordion>
+                    <Accordion
+                        // The panel gets a download token for its links when it mounts, so it
+                        // mounts only when opened (useDownloadToken).
+                        TransitionProps={{ unmountOnExit: true }}
+                    >
                         <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                             Which Format Buttons to Show for this Book
                         </AccordionSummary>
