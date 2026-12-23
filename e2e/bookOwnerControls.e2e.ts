@@ -178,8 +178,17 @@ test("the uploader hides each of the book's files and shows them again, and the 
         ["Show", true],
     ] as const) {
         await openFormatsPanel(page);
-        for (const format of kAllFormats)
+        // Each choice changes what the page offers of that format, and of no other.
+        const expected = everyFormat(!offered);
+        for (const format of kAllFormats) {
             await chooseFormatVisibility(page, format, choice);
+            expected[format] = offered;
+            await expect
+                .poll(() => getOfferedFormats(page), {
+                    message: `After "${choice}" for ${format}, the page should offer only the formats that are shown`,
+                })
+                .toEqual(expected);
+        }
 
         await openBookPageAsSignedInUser(page, book.id);
         await openFormatsPanel(page);

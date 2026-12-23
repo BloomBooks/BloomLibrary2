@@ -36,6 +36,12 @@ async function relayToBloomApi(
         (url) => url.hostname === kApiHost && matches(url.pathname),
         async (route: Route) => {
             const request = route.request();
+            // Only a request about dev's books goes to the API: a request without env=dev is about
+            // production's, which fixtures.ts reports, and this keeps it from reaching the API.
+            if (new URL(request.url()).searchParams.get("env") !== "dev") {
+                await route.abort("blockedbyclient");
+                return;
+            }
             if (request.method() === "OPTIONS") {
                 await route.fulfill({ status: 204, headers: corsHeaders });
                 return;

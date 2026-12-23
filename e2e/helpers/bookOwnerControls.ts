@@ -225,13 +225,23 @@ export async function getOfferedFormats(
             "pointer"
         );
     };
+    // The open Formats panel shows a READ button of its own, beside the READ choice.
+    const countOutsideFormatsPanel = (buttons: Locator) =>
+        buttons.evaluateAll(
+            (elements) =>
+                elements.filter(
+                    (e) => !e.closest("[data-testid^='format-choice-']")
+                ).length
+        );
     return {
         readOnline:
-            (await page.getByRole("button", { name: /^READ/ }).count()) > 0,
+            (await countOutsideFormatsPanel(
+                page.getByRole("button", { name: /^READ/ })
+            )) > 0,
         shellbook:
-            (await page
-                .getByRole("button", { name: /Translate into .*language/ })
-                .count()) > 0,
+            (await countOutsideFormatsPanel(
+                page.getByRole("button", { name: /Translate into .*language/ })
+            )) > 0,
         pdf: await downloadOffered("pdf"),
         epub: await downloadOffered("epub"),
         bloomReader: await downloadOffered("bloomReader"),
