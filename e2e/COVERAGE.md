@@ -208,8 +208,8 @@ is small enough for one worker to test in one pull request.
 
 | Behavior | State | Test now | Cost | Backend | Sources |
 | --- | --- | --- | --- | --- | --- |
-| A Contentful page (`/page/...`, such as Resources, About, Downloads, Terms of Use) shows its content, with its own browser tab title. | none | | medium | page | `components/pages/ContentfulPage.tsx` |
-| Old and short addresses (`/downloads`, `/about`, `/terms`, `/browse/detail/<id>`, `/readBook/<id>`, `#/...`, `/create/...`) go to the pages that replaced them. | none | | medium | page | `components/Routes.tsx` |
+| A Contentful page (`/page/...`, such as Resources, About, Downloads, Terms of Use) shows its content, with its own browser tab title. | tested | `contentPagesAndOldAddresses.e2e.ts` (fake library): its label as its heading unless the entry hides it, its Markdown or else its rich text, "Bloom Library: <label>" as the tab's title, found by its urlKey under any breadcrumbs and in Contentful's preview, and a link in its text to another page of the site opens without loading the site again | medium | page | `components/pages/ContentfulPage.tsx` |
+| Old and short addresses (`/downloads`, `/about`, `/terms`, `/browse/detail/<id>`, `/readBook/<id>`, `#/...`, `/create/...`) go to the pages that replaced them. | tested | `contentPagesAndOldAddresses.e2e.ts` (fake library): every short address of a Contentful page (`/download`, `/downloads`, `/installers`, `/about`, `/terms`, `/support`, `/sponsorship`, `/bloom-reader`, `/bloompub-viewer`, `/artofreading`, `/bloom-reader-privacy-policy`, `#/artofreading`, `/page/create/...`) reaches its new address and shows the page; `#/terms` shows the Terms of Use at `/`; `/browse/detail/<id>` and `#/browse/detail/<id>` show the book's page; `/readBook/<id>` opens READ; `/browse`, `/landing` and `/books` show the home page; `/create` shows Resources; `.../release-notes` leaves for the docs site's release notes. `/create/<collection>`: `homePage.e2e.ts` | medium | page | `components/Routes.tsx` |
 
 ## Outside this order's scope, listed because tests exist
 

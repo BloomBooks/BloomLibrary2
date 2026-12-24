@@ -384,9 +384,49 @@ export function fakeBanner(options: {
 export function fakeContentfulPage(options: {
     urlKey: string;
     label: string;
-    markdownBody: string;
+    /** The page's text in Markdown, which the site shows when the page has it. */
+    markdownBody?: string;
+    /** The page's text as Contentful's rich text, which the site shows when it has no Markdown. */
+    body?: FakeRichText;
+    /** When true, the site does not show the label as the page's heading. */
+    hideTitle?: boolean;
 }): ContentfulItem {
     return contentfulEntry(newObjectId("G"), "page", { ...options });
+}
+
+/** A document of Contentful's rich text, as a page's `body` holds it. */
+export interface FakeRichText {
+    nodeType: "document";
+    data: Record<string, never>;
+    content: unknown[];
+}
+
+/**
+ * A rich text document of one heading (level 2) and the paragraphs that follow it, in
+ * Contentful's own format.
+ */
+export function fakeRichText(
+    heading: string,
+    paragraphs: string[]
+): FakeRichText {
+    const text = (value: string) => ({
+        nodeType: "text",
+        value,
+        marks: [],
+        data: {},
+    });
+    return {
+        nodeType: "document",
+        data: {},
+        content: [
+            { nodeType: "heading-2", data: {}, content: [text(heading)] },
+            ...paragraphs.map((p) => ({
+                nodeType: "paragraph",
+                data: {},
+                content: [text(p)],
+            })),
+        ],
+    };
 }
 
 function link(linkType: "Entry" | "Asset", id: string): ContentfulLink {
