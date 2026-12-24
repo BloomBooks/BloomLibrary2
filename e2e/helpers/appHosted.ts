@@ -126,8 +126,8 @@ export async function getAppHostedNoLanguageMessage(
 
 /**
  * Tap the card of the language whose code is `code` in the list of languages. Returns when the
- * language's page shows its book count. Fails naming the cards that the list shows when none is
- * that language's.
+ * language's page shows its book count and its first book card. Fails naming the cards that the
+ * list shows when none is that language's.
  */
 export async function openAppHostedLanguage(
     page: Page,
@@ -151,7 +151,7 @@ export async function openAppHostedLanguage(
 
 /**
  * Open the page of the language whose code is `code` by its address. Returns when the page shows
- * its book count.
+ * its book count and, when that is not 0, its first book card.
  */
 export async function openAppHostedLanguagePage(
     page: Page,
@@ -161,12 +161,16 @@ export async function openAppHostedLanguagePage(
     await waitForLanguagePageCount(page);
 }
 
+// The page shows its "N books" before its rows have drawn their book cards.
 async function waitForLanguagePageCount(page: Page): Promise<void> {
+    const count = page
+        .getByRole("main")
+        .getByText(/^[\d,]+ books?$/)
+        .first();
+    await expect(count).toBeVisible();
+    if (/^0 books?$/.test((await count.innerText()).trim())) return;
     await expect(
-        page
-            .getByRole("main")
-            .getByText(/^[\d,]+ books?$/)
-            .first()
+        page.getByRole("main").locator("a[href*='/book/']").first()
     ).toBeVisible();
 }
 
