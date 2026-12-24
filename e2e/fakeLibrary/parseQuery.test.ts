@@ -248,6 +248,33 @@ describe("the fake Parse server", () => {
         expect(plain.langPointers).toEqual([pointer("language", "en")]);
     });
 
+    it("expands each field on an include's path, as a book page's related books ask", () => {
+        const db = {
+            ...makeDb(),
+            relatedBooks: [
+                {
+                    objectId: "r1",
+                    books: [pointer("books", "b1"), pointer("books", "b2")],
+                },
+            ],
+        };
+        const [related] = runParseQuery(db, "relatedBooks", {
+            where: { books: pointer("books", "b2") },
+            include: "books.title,books.langPointers",
+        }).results;
+        const books = related.books as Record<string, unknown>[];
+        // Each book comes whole, as the real server sends it, with its languages expanded too.
+        expect(books.map((b) => [b.objectId, b.title, b.className])).toEqual([
+            ["b1", "Cat", "books"],
+            ["b2", "Dog", "books"],
+        ]);
+        expect(
+            (books[1].langPointers as { isoCode: string }[]).map(
+                (l) => l.isoCode
+            )
+        ).toEqual(["fr", "en"]);
+    });
+
     it("refuses an unsupported operator even where no record would reach it", () => {
         const db = makeDb();
         const textSearch = { $text: { $search: "cat" } };
@@ -313,9 +340,6 @@ describe("the fake Parse server", () => {
         expect(() => runParseQuery(db, "books", { order: "$score" })).toThrow(
             /"\$score"/
         );
-        expect(() =>
-            runParseQuery(db, "books", { include: "uploader.profile" })
-        ).toThrow(/nested include/);
         expect(() =>
             runParseQuery(db, "books", { explain: true } as never)
         ).toThrow(/"explain"/);
