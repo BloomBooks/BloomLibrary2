@@ -93,7 +93,12 @@ export async function installFakeLibrary(
     siteHost: string,
     problems: string[]
 ): Promise<FakeLibrary> {
-    const data: DeclaredData = { books: [], collections: [], readingStats: {} };
+    const data: DeclaredData = {
+        books: [],
+        collections: [],
+        readingStats: {},
+        relatedBooks: [],
+    };
     const recordProblem = (request: Request, reason: string) =>
         problems.push(`${request.method()} ${request.url()}\n    ${reason}`);
 
@@ -141,6 +146,7 @@ export async function installFakeLibrary(
         add: (more) => {
             data.books.push(...(more.books ?? []));
             data.collections.push(...(more.collections ?? []));
+            data.relatedBooks.push(...(more.relatedBooks ?? []));
             for (const [endpoint, rows] of Object.entries(
                 more.readingStats ?? {}
             ) as [ReadingStatsEndpoint, typeof rows][])

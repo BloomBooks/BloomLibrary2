@@ -299,24 +299,31 @@ export async function pressRead(page: Page): Promise<PressResult> {
 }
 
 /**
- * Keep every file download that the page starts from now on, and answer it with an empty file,
- * so that a test on the fake library can see which file the page asked for. Returns a function
- * that gives the addresses asked for so far.
+ * Keep every file download that the page starts from now on, and answer it with a file of
+ * `bytes` zero bytes (an empty file unless given), so that a test on the fake library can see
+ * which file the page asked for. A page that asks only for the file's size (a HEAD request, as
+ * the app-hosted Download button does) gets the same answer, readable from the page's origin.
+ * Returns a function that gives the addresses asked for so far, HEAD requests left out.
  */
-export async function watchFileDownloads(page: Page): Promise<() => string[]> {
+export async function watchFileDownloads(
+    page: Page,
+    bytes = 0
+): Promise<() => string[]> {
     const asked: string[] = [];
     await page.route(
         (url) =>
             url.pathname.includes("/fs/") && url.searchParams.has("download"),
         async (route) => {
-            asked.push(route.request().url());
+            if (route.request().method() !== "HEAD")
+                asked.push(route.request().url());
             await route.fulfill({
                 status: 200,
                 contentType: "application/octet-stream",
                 headers: {
                     "Content-Disposition": 'attachment; filename="file"',
+                    "Access-Control-Allow-Origin": "*",
                 },
-                body: "",
+                body: Buffer.alloc(bytes),
             });
         }
     );
@@ -509,4 +516,321 @@ export async function closeReportDialog(page: Page): Promise<void> {
         .getByRole("button", { name: /^(Close|Cancel)$/ })
         .click();
     await expect(reportDialog(page)).toBeHidden();
+}
+
+// What a book's page shows of the book: its title, edition, summary, thumbnail and languages, the
+// link to the books that may be its translations (src/components/BookDetail/BookDetailHeaderGroup.tsx),
+// its metadata and related books (MetadataGroup.tsx), its features (FeaturesGroup.tsx), its reading
+// statistics (BookStats.tsx), the notices about its harvest (HarvestProgressNotice.tsx,
+// HarvesterProblemNotice.tsx) and the DRAFT stamp (BookDetail.tsx). Part of this comes with the
+// book's record, and the rest with three questions that the page asks once it has the record: how
+// many books share the book's images, which books are related to it, and its reading statistics.
+// openBookPageByAddress waits for all of them, so that a reader can also tell that something is
+// not shown.
+
+/** What the top of a book's page shows of the book. */
+export interface BookPageHeader {
+    /** The heading, without the edition that may follow it. */
+    title: string;
+    /** The edition under the title, as the record gives it, or undefined when it shows none. */
+    edition?: string;
+    summary: string;
+    /** The address of the thumbnail picture. */
+    thumbnail: string;
+    /** Each language that it lists, and the path that its link leads to. */
+    languages: { name: string; path: string }[];
+    /** Whether it says "Picture Book (no text)" in place of languages. */
+    pictureBook: boolean;
+    /** "N books that may be translations" and the path that it leads to, or undefined when the
+     * page shows no such link. */
+    translations?: { text: string; path: string };
+}
+
+/** What the metadata under the downloads shows. */
+export interface BookPageMetadata {
+    /** Each line of the left column (level, pages, copyright, license, upload and update, imported
+     * from), without the reading statistics, which getBookPageStats reads. */
+    lines: string[];
+    /** The license as the page names it, and where its link leads, when it is a link. */
+    license: { text: string; href?: string };
+    /** The host of the site that an imported book came from, and the link's address. */
+    importedFrom?: { host: string; href: string };
+    /** The tags after "Tags:", as the page writes them. */
+    tags: string;
+    /** Each keyword and the path that its link leads to. */
+    keywords: { text: string; path: string }[];
+    /** Each related book that it lists, and the path that its link leads to. */
+    relatedBooks: { title: string; path: string }[];
+}
+
+/** A feature icon of a book's page: the feature's name, whether the book has it, and the path that
+ * the icon leads to. */
+export interface BookPageFeature {
+    name: string;
+    present: boolean;
+    path: string;
+}
+
+/** The fill of a feature icon that the book does not have (`commonUI.colors.disabledIconGray`). */
+const kAbsentFeatureFill = "#ddd";
+
+/** The path that a link's address leads to on the site, decoded. */
+function sitePathOf(href: string | null, pageUrl: string): string {
+    return decodeURIComponent(new URL(href ?? "", pageUrl).pathname);
+}
+
+/** Whether `response` answers a Parse query of `className` whose where clause names `field`. */
+function isParseQueryNaming(
+    response: { url(): string; request(): { postData(): string | null } },
+    className: string,
+    field: string
+): boolean {
+    const url = new URL(response.url());
+    if (!url.pathname.endsWith(`/classes/${className}`)) return false;
+    const where =
+        url.searchParams.get("where") ??
+        (() => {
+            try {
+                return JSON.stringify(
+                    JSON.parse(response.request().postData() ?? "{}").where ??
+                        {}
+                );
+            } catch {
+                return "";
+            }
+        })();
+    return where.includes(field);
+}
+
+/**
+ * Open a book's page by its address (with `?lang=` when `contextLang` is given), and return once it
+ * shows the book with everything that the page asks for after the record: the count of books that
+ * may be translations, the related books and the reading statistics. For a book that does not
+ * exist, it returns once the page says so.
+ */
+export async function openBookPageByAddress(
+    page: Page,
+    bookId: string,
+    contextLang?: string
+): Promise<void> {
+    const ignore = () => undefined;
+    const answers = [
+        page.waitForResponse(
+            (r) =>
+                isParseQueryNaming(r, "books", "bookHashFromImages") ||
+                isParseQueryNaming(r, "books", "phashOfFirstContentImage"),
+            { timeout: 30_000 }
+        ),
+        page.waitForResponse(
+            (r) => isParseQueryNaming(r, "relatedBooks", bookId),
+            { timeout: 30_000 }
+        ),
+        page.waitForResponse((r) => r.url().endsWith("/stats/reading/book"), {
+            timeout: 30_000,
+        }),
+    ];
+    // A page that says that the book does not exist asks none of these.
+    answers.forEach((answer) => answer.catch(ignore));
+    const query = contextLang ? `?lang=${encodeURIComponent(contextLang)}` : "";
+    await page.goto(`/book/${bookId}${query}`);
+    const metadata = page.getByTestId("book-metadata");
+    await expect(metadata.or(page.getByText(kBookNotFound))).toBeVisible({
+        timeout: 30_000,
+    });
+    if (await metadata.isVisible())
+        for (const answer of answers) await (await answer).finished();
+    await letPageRedraw(page);
+}
+
+const kBookNotFound = "Sorry, we could not find that book.";
+
+/** What the top of the page shows of the book. */
+export async function getBookPageHeader(page: Page): Promise<BookPageHeader> {
+    const header = page.locator("#primaryInfoAndButtons");
+    const title = await header
+        .locator("h1")
+        .first()
+        .evaluate((h1) =>
+            Array.from(h1.childNodes)
+                .filter((n) => n.nodeType === Node.TEXT_NODE)
+                .map((n) => n.textContent ?? "")
+                .join("")
+        );
+    const edition = header.getByTestId("book-edition");
+    const links = await header
+        .getByTestId("book-languages")
+        .locator("li a")
+        .evaluateAll((anchors) =>
+            anchors.map((a) => ({
+                text: (a as HTMLElement).innerText.trim(),
+                href: a.getAttribute("href"),
+            }))
+        );
+    const withPaths = links.map((l) => ({
+        text: l.text,
+        path: sitePathOf(l.href, page.url()),
+    }));
+    const translations = withPaths.find((l) =>
+        /^\/(bookHash|phash):/.test(l.path)
+    );
+    return {
+        title,
+        edition:
+            (await edition.count()) > 0
+                ? ((await edition.textContent()) ?? "").trim()
+                : undefined,
+        summary: (await header.getByTestId("book-summary").innerText()).trim(),
+        thumbnail:
+            (await header.getByTestId("book-thumbnail").getAttribute("src")) ??
+            "",
+        languages: withPaths
+            .filter((l) => l.path.startsWith("/language:"))
+            .map((l) => ({ name: l.text, path: l.path })),
+        pictureBook:
+            (await header.getByText("Picture Book (no text)").count()) > 0,
+        translations: translations
+            ? { text: translations.text, path: translations.path }
+            : undefined,
+    };
+}
+
+/** Click "N books that may be translations", and return when the page that it opens lists its
+ * books. */
+export async function openMayBeTranslations(page: Page): Promise<void> {
+    const header = await getBookPageHeader(page);
+    if (!header.translations)
+        throw new Error(
+            'The book\'s page shows no "books that may be translations" link.'
+        );
+    await page
+        .locator("#primaryInfoAndButtons")
+        .getByRole("link", { name: header.translations.text })
+        .click();
+    await expect
+        .poll(() => decodeURIComponent(new URL(page.url()).pathname), {
+            timeout: 30_000,
+        })
+        .toBe(header.translations.path);
+}
+
+/** What the metadata under the downloads shows. */
+export async function getBookPageMetadata(
+    page: Page
+): Promise<BookPageMetadata> {
+    const left = await page.getByTestId("book-metadata").evaluate((column) => {
+        const lines = Array.from(column.children)
+            .filter((c) => c.getAttribute("data-testid") !== "book-stats")
+            // The page joins some words with non-breaking spaces ("Imported from").
+            .map((c) =>
+                (c as HTMLElement).innerText.replace(/\u00a0/g, " ").trim()
+            )
+            .filter((t) => t);
+        const licenseLine = Array.from(column.children).find((c) =>
+            (c as HTMLElement).innerText.trim().startsWith("License:")
+        );
+        const licenseLink = licenseLine?.querySelector("a");
+        const importedLine = Array.from(column.children).find((c) =>
+            (c as HTMLElement).innerText.trim().startsWith("Imported from")
+        );
+        const importedLink = importedLine?.querySelector("a");
+        return {
+            lines,
+            license: {
+                text: (
+                    (licenseLine as HTMLElement | undefined)?.innerText ?? ""
+                )
+                    .replace(/^License:\s*/, "")
+                    .trim(),
+                href: licenseLink?.getAttribute("href") ?? undefined,
+            },
+            importedFrom: importedLink
+                ? {
+                      host: importedLink.innerText.trim(),
+                      href: importedLink.getAttribute("href") ?? "",
+                  }
+                : undefined,
+        };
+    });
+    const right = await page
+        .getByTestId("book-metadata-more")
+        .evaluate((column) => {
+            const parts = Array.from(column.children) as HTMLElement[];
+            const links = (part: HTMLElement | undefined) =>
+                Array.from(part?.querySelectorAll("a") ?? []).map((a) => ({
+                    text: a.innerText.trim(),
+                    href: a.getAttribute("href"),
+                }));
+            return {
+                tags: (parts[0]?.innerText ?? "")
+                    .replace(/^Tags:\s*/, "")
+                    .trim(),
+                keywords: links(parts[1]),
+                related: links(parts[2]),
+            };
+        });
+    return {
+        ...left,
+        tags: right.tags,
+        keywords: right.keywords.map((k) => ({
+            text: k.text,
+            path: sitePathOf(k.href, page.url()),
+        })),
+        relatedBooks: right.related.map((r) => ({
+            title: r.text,
+            path: sitePathOf(r.href, page.url()),
+        })),
+    };
+}
+
+/** A date as the page writes it in the browser's locale (`toLocaleDateString`). */
+export async function formatDateAsPage(
+    page: Page,
+    iso: string
+): Promise<string> {
+    return page.evaluate((d) => new Date(d).toLocaleDateString(), iso);
+}
+
+/** The feature icons under "Features", each with whether the book has it (a blue icon, where a
+ * feature that it lacks is grey). */
+export async function getBookPageFeatures(
+    page: Page
+): Promise<BookPageFeature[]> {
+    const icons = await page
+        .getByTestId("book-features")
+        .locator("a")
+        .evaluateAll((anchors) =>
+            anchors.map((a) => {
+                const svg = a.querySelector("svg");
+                return {
+                    name: svg?.getAttribute("title") ?? "",
+                    fill: (svg?.getAttribute("fill") ?? "").toLowerCase(),
+                    href: a.getAttribute("href"),
+                };
+            })
+        );
+    return icons.map((icon) => ({
+        name: icon.name,
+        present: icon.fill !== kAbsentFeatureFill,
+        path: sitePathOf(icon.href, page.url()),
+    }));
+}
+
+/** The line of reading statistics in the metadata ("12 reads, 3 devices"), empty when the page
+ * shows none. */
+export async function getBookPageStats(page: Page): Promise<string> {
+    return (
+        await page.getByTestId("book-stats").locator("div").first().innerText()
+    ).trim();
+}
+
+/** The text of each notice that the page shows about the book, such as one about its harvest. */
+export async function getBookPageNotices(page: Page): Promise<string[]> {
+    return (await page.getByTestId("book-notice").allInnerTexts()).map((t) =>
+        t.trim()
+    );
+}
+
+/** Whether the page shows the DRAFT stamp over the book. */
+export async function isDraftStampShown(page: Page): Promise<boolean> {
+    return (await page.getByTestId("draft-stamp").count()) > 0;
 }

@@ -68,6 +68,9 @@ export interface FakeLibraryData {
     /** The rows that each reading statistics endpoint answers with, whatever the filter. An
      * endpoint that the test gives no rows answers with none. */
     readingStats?: Partial<Record<ReadingStatsEndpoint, ReadingStatsRow[]>>;
+    /** Groups of books that are related to each other (Parse's `relatedBooks` class), as staff
+     * link translations of one book. A book's page lists the others of its group. */
+    relatedBooks?: FakeBook[][];
 }
 
 /** A row of `per-day` reading statistics: the Bloom Reader sessions on one day (YYYY-MM-DD). */
@@ -168,15 +171,37 @@ export interface FakeBookOptions {
     /** The language of the book's PDF, which the site takes as its first language (lang1Tag).
      * Left out, its first language's tag; null for a book whose PDF names no language. */
     lang1Tag?: string | null;
+    /** The email of the account that uploaded it (its `uploader`, a user of Parse's `_User`
+     * class). Left out, the record names no uploader. */
+    uploader?: string;
     /** Any other fields of the record, as Parse sends them, such as `inCirculation: false`. */
     fields?: Record<string, unknown>;
+}
+
+// Every uploader that a book names, by email, as a record of Parse's _User class.
+const everyUser = new Map<string, ParseRecord>();
+
+function userPointer(email: string) {
+    let user = everyUser.get(email);
+    if (!user) {
+        user = {
+            objectId: newObjectId("U"),
+            username: email,
+            email,
+            createdAt: "2025-01-01T00:00:00.000Z",
+            updatedAt: "2025-01-01T00:00:00.000Z",
+        };
+        everyUser.set(email, user);
+    }
+    return { __type: "Pointer", className: "_User", objectId: user.objectId };
 }
 
 let lastCreatedAt = Date.UTC(2025, 0, 1);
 
 /**
- * A book, with its Parse record's fields: harvested, in circulation, not a draft. Each book is
- * created (`createdAt`) a minute after the one made before it, so the last book made is the newest.
+ * A book, with its Parse record's fields: harvested (with a BloomPUB, `hasBloomPub`), in circulation,
+ * not a draft. Each book is created (`createdAt`) a minute after the one made before it, so the
+ * last book made is the newest.
  */
 export function fakeBook(options: FakeBookOptions): FakeBook {
     const objectId = newObjectId("B");
@@ -213,10 +238,14 @@ export function fakeBook(options: FakeBookOptions): FakeBook {
         draft: false,
         rebrand: false,
         harvestState: "Done",
+        hasBloomPub: true,
         createdAt,
         updatedAt: createdAt,
         lastUploaded: { __type: "Date", iso: createdAt },
         harvestStartedAt: { __type: "Date", iso: createdAt },
+        ...(options.uploader
+            ? { uploader: userPointer(options.uploader) }
+            : {}),
         pageCount: options.pageCount ?? 8,
         edition: options.edition,
         bookHashFromImages:
@@ -386,7 +415,7 @@ export function buildContentfulSpace(data: FakeLibraryData): ContentfulSpace {
 }
 
 /**
- * The Parse classes for the declared data: the books; the languages that the books are in; and the tags, which are every tag of a book, as the real server's tag table holds.
+ * The Parse classes for the declared data: the books; the languages that the books are in; the tags, which are every tag of a book, as the real server's tag table holds; the users who uploaded the books; and the groups of related books.
  */
 export function buildParseDatabase(data: FakeLibraryData): ParseDatabase {
     const books = data.books ?? [];
@@ -411,7 +440,33 @@ export function buildParseDatabase(data: FakeLibraryData): ParseDatabase {
         createdAt: "2025-01-01T00:00:00.000Z",
         updatedAt: "2025-01-01T00:00:00.000Z",
     }));
-    // A book's page asks which books are translations of it (the relatedBooks class); the fake
-    // library holds none.
-    return { books, language: languageRecords, tag: tags, relatedBooks: [] };
+    // The users that the books name as their uploaders.
+    const uploaderIds = new Set(
+        books.map(
+            (b) => (b.uploader as { objectId?: string } | undefined)?.objectId
+        )
+    );
+    const users = [...everyUser.values()].filter((u) =>
+        uploaderIds.has(u.objectId)
+    );
+    // A book's page asks which books are related to it (the relatedBooks class).
+    const relatedBooks: ParseRecord[] = (data.relatedBooks ?? []).map(
+        (group, i) => ({
+            objectId: `R${i.toString().padStart(9, "0")}`,
+            books: group.map((b) => ({
+                __type: "Pointer",
+                className: "books",
+                objectId: b.objectId,
+            })),
+            createdAt: "2025-01-01T00:00:00.000Z",
+            updatedAt: "2025-01-01T00:00:00.000Z",
+        })
+    );
+    return {
+        books,
+        language: languageRecords,
+        tag: tags,
+        relatedBooks,
+        _User: users,
+    };
 }
