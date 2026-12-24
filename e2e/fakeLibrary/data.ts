@@ -171,8 +171,9 @@ export interface FakeBookOptions {
 let lastCreatedAt = Date.UTC(2025, 0, 1);
 
 /**
- * A book, with its Parse record's fields: harvested, in circulation, not a draft. Each book is
- * created (`createdAt`) a minute after the one made before it, so the last book made is the newest.
+ * A book, with its Parse record's fields: harvested (with a BloomPUB, `hasBloomPub`), in circulation,
+ * not a draft. Each book is created (`createdAt`) a minute after the one made before it, so the
+ * last book made is the newest.
  */
 export function fakeBook(options: FakeBookOptions): FakeBook {
     const objectId = newObjectId("B");
@@ -209,6 +210,7 @@ export function fakeBook(options: FakeBookOptions): FakeBook {
         draft: false,
         rebrand: false,
         harvestState: "Done",
+        hasBloomPub: true,
         createdAt,
         updatedAt: createdAt,
         lastUploaded: { __type: "Date", iso: createdAt },
