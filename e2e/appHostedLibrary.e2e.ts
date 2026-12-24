@@ -70,18 +70,23 @@ test("the list of languages shows the languages that have books, English first a
     page,
     fakeLibrary,
 }) => {
+    // The language table lists the languages with the most books first, so each has a different
+    // number of books, in the order opposite to the alphabet's.
     addLibrary(fakeLibrary, [
         bookIn(english, "Cat"),
         bookIn(french, "Chat"),
         bookIn(swahili, "Paka"),
+        bookIn(swahili, "Mbwa"),
         bookIn(tokPisin, "Pusi"),
+        bookIn(tokPisin, "Dok"),
+        bookIn(tokPisin, "Pik"),
         bookIn(unused, "Nobody Reads This"),
     ]);
 
     await openAppHostedLanguages(page);
     // A reader who has downloaded nothing has the language of the site's own text (English, in
-    // this browser) as the favorite; the others follow in alphabetical order, and the language
-    // that no book uses is left out.
+    // this browser) as the favorite; the others follow in alphabetical order, whatever their
+    // number of books, and the language that no book uses is left out.
     await expect
         .poll(() => getAppHostedLanguages(page))
         .toEqual({
