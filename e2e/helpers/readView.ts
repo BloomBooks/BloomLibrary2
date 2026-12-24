@@ -53,12 +53,16 @@ export async function openReadView(page: Page, bookId: string): Promise<void> {
 /**
  * Open the book's READ view by its own address, as a link to it does, without the book's page.
  * Returns when the player shows a page and has finished starting the book, as openReadView does.
+ * `contextLang` is the language code that a link from a language's page adds (`?lang=`).
  */
 export async function openReadViewByAddress(
     page: Page,
-    bookId: string
+    bookId: string,
+    contextLang?: string
 ): Promise<void> {
-    await page.goto(`/player/${bookId}`);
+    await page.goto(
+        `/player/${bookId}${contextLang ? `?lang=${contextLang}` : ""}`
+    );
     await waitForPlayerToStart(page, bookId);
 }
 
@@ -647,4 +651,81 @@ export async function takePlayerSounds(page: Page): Promise<string[]> {
             log.e2ePlayedSounds = [];
             return sounds;
         });
+}
+
+/**
+ * The text that a reader sees on the page that the player shows now: the text of its boxes in
+ * the language that the player shows, without the boxes that it hides.
+ */
+export async function getShownPageText(page: Page): Promise<string> {
+    return (await shownPage(page).innerText()).trim();
+}
+
+function playerBackButton(page: Page): Locator {
+    return player(page).getByTestId("history-back-button");
+}
+
+/**
+ * Whether the player offers its back button (three dots in the site's frame). The site asks for
+ * it only when the reader did not come to READ from the book's own page (ReadBookPage.tsx's
+ * showBackButton), and the player then shows it greyed out.
+ */
+export async function isPlayerBackButtonOffered(page: Page): Promise<boolean> {
+    const button = playerBackButton(page);
+    return (await button.count()) > 0 && (await button.isEnabled());
+}
+
+/** Wait until the site shows the page of the book `bookId`, with the book's title. */
+async function waitForBookPage(page: Page, bookId: string): Promise<void> {
+    await expect
+        .poll(() => new URL(page.url()).pathname, {
+            message: `The site should show the page of the book ${bookId}`,
+            timeout: 30_000,
+        })
+        .toMatch(new RegExp(`/book/${bookId}$`));
+    await expect(
+        page.getByRole("main").locator("h1").first(),
+        `The page of the book ${bookId} should show the book`
+    ).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * Press the player's back button, as a reader does to leave READ, and return when the site shows
+ * the book's page. Fails when the player does not offer the button.
+ */
+export async function pressPlayerBackButton(
+    page: Page,
+    bookId: string
+): Promise<void> {
+    if (!(await isPlayerBackButtonOffered(page)))
+        throw new Error("The player does not offer its back button");
+    await playerBackButton(page).click();
+    await waitForBookPage(page, bookId);
+}
+
+/**
+ * Press the browser's Back, as a reader does to leave READ, and return when the site shows the
+ * book's page.
+ */
+export async function goBackFromReadView(
+    page: Page,
+    bookId: string
+): Promise<void> {
+    await page.goBack();
+    await waitForBookPage(page, bookId);
+}
+
+/** Whether the site's page is in full screen now (the browser's own full screen). */
+export async function isFullScreen(page: Page): Promise<boolean> {
+    return page.evaluate(() => document.fullscreenElement !== null);
+}
+
+/** Whether the player's bar shows its Full Screen button where a reader can see it. */
+export async function isPlayerFullScreenButtonShown(
+    page: Page
+): Promise<boolean> {
+    return player(page)
+        .locator("#control-bar button:has([aria-label='Full Screen'])")
+        .first()
+        .isVisible();
 }

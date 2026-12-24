@@ -137,13 +137,13 @@ is small enough for one worker to test in one pull request.
 
 | Behavior | State | Test now | Cost | Backend | Sources |
 | --- | --- | --- | --- | --- | --- |
-| READ (`/player/<id>`) shows the book in bloom-player from its harvested files, in the context language when the book has it. | partly | `readScrollWithoutSlide.e2e.ts`, `readQuizAnswers.e2e.ts`, `libraryWidgets.e2e.ts` open books in READ; nothing checks the language | high | page | `components/ReadBookPage.tsx` |
-| Back from READ returns to the book's page. | partly | `readViewLinks.e2e.ts` checks Back after a link inside the book, not leaving READ | high | page | `components/ReadBookPage.tsx` |
+| READ (`/player/<id>`) shows the book in bloom-player from its harvested files, in the context language when the book has it. | tested | `readBook.e2e.ts` (fake library): READ from a book's card on a language's page shows a bilingual book's text in that language, READ from a book's page with no language shows its first language, and so does READ in a language that the book lacks; `readScrollWithoutSlide.e2e.ts`, `readQuizAnswers.e2e.ts`, `libraryWidgets.e2e.ts` open books in READ | high | page | `components/ReadBookPage.tsx` |
+| Back from READ returns to the book's page. | tested | `readBook.e2e.ts` (fake library): the browser's Back from READ opened by the book's page returns to that page (in the language of its address), where the player offers no back button of its own; READ opened by its address offers the player's back button, which opens the book's page with the same language; `readViewLinks.e2e.ts` checks Back after a link inside the book | high | page | `components/ReadBookPage.tsx` |
 | A link in a book to a page, another book (found by its instance id) or a web address works, and Back returns from a jump. | tested | `readViewLinks.e2e.ts` | medium | books | `book-navigation-interceptor-sw.js`, `components/ReadBookPage.tsx` |
 | A widget in a book loads and takes a click without turning the page. | tested | `libraryWidgets.e2e.ts` | medium | page | bloom-player, `components/ReadBookPage.tsx` |
 | Choosing a quiz answer marks it and plays its sound once, without turning the page. | tested | `readQuizAnswers.e2e.ts` | medium | page | bloom-player |
 | Dragging the scrollbar of a page's long text scrolls it without sliding the page, and the narration plays and pauses. | tested | `readScrollWithoutSlide.e2e.ts` | medium | page | bloom-player |
-| On a phone, READ goes full screen. | none | | low | page | `components/ReadBookPage.tsx` |
+| On a phone, READ goes full screen. | tested | `readBook.e2e.ts` (fake library): on an Android phone's screen, READ goes full screen without the player's Full Screen button, and the browser's Back ends full screen; a computer with a window as small as a phone's stays in the window and gets the Full Screen button. Real phones stay for a person | low | page | `components/ReadBookPage.tsx` |
 | Leaving READ reports the pages read to analytics. (?) | none | | low | page | `components/ReadBookPage.tsx`, `analytics/BloomPlayerAnalytics.ts` |
 
 ## Signing in and My Books
