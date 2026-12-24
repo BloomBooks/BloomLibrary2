@@ -33,6 +33,7 @@ import {
     FakeLibraryData,
     kBloomApiHost,
     kReadingStatsEndpoints,
+    kReviewCommentsHost,
     ReadingStatsEndpoint,
     readingStatsEndpointOf,
 } from "./data";
@@ -49,10 +50,6 @@ const kParseHost = parseServerHost(DataSource.Dev);
 
 // The image of the site's footer, which is on Contentful's image server but is no collection's.
 const kFooterImagePath = "PoweredByContentful";
-
-// The server that bloom-player asks for the comments on a dev book once READ tells it who is
-// reading (getReviewApiUrl in src/connection/ApiConnection.ts).
-const kReviewCommentsHost = "mwatyhkxsprxgnkcbalq.supabase.co";
 
 // Hosts whose requests are blocked without complaint: analytics, error reporting and web fonts.
 const kBlockedHosts = [

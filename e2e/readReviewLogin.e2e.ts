@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { fakeBook } from "./fakeLibrary/data";
+import { fakeBook, kReviewCommentsHost } from "./fakeLibrary/data";
 import { serveTestBook, testBookBaseUrl } from "./helpers/harvestedFiles";
 import { openReadViewByAddress } from "./helpers/readView";
 
@@ -110,8 +110,7 @@ for (const { draft, isTold } of [
                     parseEnvironment: "dev",
                     bookId: book.objectId,
                     bookInstanceId,
-                    apiUrl:
-                        "https://mwatyhkxsprxgnkcbalq.supabase.co/functions/v1",
+                    apiUrl: `https://${kReviewCommentsHost}/functions/v1`,
                 });
         else {
             await page.waitForTimeout(1000);
