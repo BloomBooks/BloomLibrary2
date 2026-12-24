@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { signInAsTestAccount } from "./helpers/account";
+import { openMyBooks, signInAsTestAccount } from "./helpers/account";
 
 // Test case 107, "My Books Permission Notice":
 // https://app.notion.com/p/My-Books-Permission-Notice-3f24bb19df1281b5b597e2a5b1711e53
@@ -22,9 +22,7 @@ test("My Books opens the user's book with the permission notice, which another's
 
     await page.goto("/");
     await signInAsTestAccount(page);
-    await page.locator("[aria-controls='logout-menu']").click();
-    await page.getByRole("menuitem", { name: "My Books" }).click();
-    await expect(page).toHaveURL(/\/my-books/);
+    await openMyBooks(page);
 
     await page
         .getByRole("link", { name: myBook.title })
