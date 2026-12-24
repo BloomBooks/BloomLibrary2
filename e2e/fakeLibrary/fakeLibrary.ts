@@ -15,6 +15,9 @@
 // - for analytics, error reporting or web fonts: blocked, since nothing a test checks comes from
 //   them;
 // - anything else: a problem, and blocked.
+// The site's own translation files (`/translations/...`), which come from the local dev server
+// itself, are answered from the translations that the test declared, so that a developer's own
+// translations from Crowdin do not reach a test.
 // The fixture fails the test with every problem's URL and reason, so that a page that starts to
 // depend on something new is noticed instead of becoming flaky.
 
@@ -97,8 +100,10 @@ export async function installFakeLibrary(
     const data: DeclaredData = {
         books: [],
         collections: [],
+        embeddingSettings: [],
         readingStats: {},
         relatedBooks: [],
+        siteTranslations: {},
     };
     const recordProblem = (request: Request, reason: string) =>
         problems.push(`${request.method()} ${request.url()}\n    ${reason}`);
@@ -143,10 +148,24 @@ export async function installFakeLibrary(
         }
     );
 
+    await context.route(
+        (url) =>
+            url.host === siteHost && url.pathname.startsWith("/translations/"),
+        (route) => answerSiteTranslation(route, data)
+    );
+
     return {
         add: (more) => {
             data.books.push(...(more.books ?? []));
             data.collections.push(...(more.collections ?? []));
+            data.embeddingSettings.push(...(more.embeddingSettings ?? []));
+            for (const [language, strings] of Object.entries(
+                more.siteTranslations ?? {}
+            ))
+                data.siteTranslations[language] = {
+                    ...data.siteTranslations[language],
+                    ...strings,
+                };
             data.relatedBooks.push(...(more.relatedBooks ?? []));
             for (const [endpoint, rows] of Object.entries(
                 more.readingStats ?? {}
@@ -299,6 +318,34 @@ async function answerReadingStats(route: Route, data: DeclaredData) {
         headers: corsHeaders(request),
         contentType: "application/json; charset=utf-8",
         body: JSON.stringify({ stats: data.readingStats[endpoint] ?? [] }),
+    });
+}
+
+/**
+ * A file of the site's translations into one language (`/translations/<language>/BloomLibrary.org/
+ * <file>`, GetLocalizations.ts), in Crowdin's format (Chrome JSON). The site merges the strings of
+ * every file, so each file of a language holds every string that the test declared for it. A
+ * language with no declared strings has no files: the fake answers 404, and the site keeps its
+ * text in English.
+ */
+async function answerSiteTranslation(route: Route, data: DeclaredData) {
+    const { pathname } = new URL(route.request().url());
+    const language = /^\/translations\/([^/]+)\/BloomLibrary\.org\/[^/]+$/.exec(
+        pathname
+    )?.[1];
+    const strings = language ? data.siteTranslations[language] : undefined;
+    if (!strings) return route.fulfill({ status: 404 });
+    await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify(
+            Object.fromEntries(
+                Object.entries(strings).map(([id, message]) => [
+                    id,
+                    { message },
+                ])
+            )
+        ),
     });
 }
 

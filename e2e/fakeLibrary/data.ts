@@ -65,12 +65,20 @@ export type ReadingStatsRow = Record<string, string | number | null>;
 export interface FakeLibraryData {
     books?: FakeBook[];
     collections?: ContentfulItem[];
+    /** The Contentful entries that let other sites embed the library, made with
+     * fakeDomainEmbeddingSettings and fakeEmbeddingSettings. */
+    embeddingSettings?: ContentfulItem[];
     /** The rows that each reading statistics endpoint answers with, whatever the filter. An
      * endpoint that the test gives no rows answers with none. */
     readingStats?: Partial<Record<ReadingStatsEndpoint, ReadingStatsRow[]>>;
     /** Groups of books that are related to each other (Parse's `relatedBooks` class), as staff
      * link translations of one book. A book's page lists the others of its group. */
     relatedBooks?: FakeBook[][];
+    /** The site's own text in other languages, as Crowdin's files give it to the site
+     * (`/translations/<language>/BloomLibrary.org/<file>`): for each language subtag, such as
+     * "fr", each string's id and its translation. A language that the test gives none has no
+     * translation files, and the site shows its text in English. */
+    siteTranslations?: Record<string, Record<string, string>>;
 }
 
 /** A row of `per-day` reading statistics: the Bloom Reader sessions on one day (YYYY-MM-DD). */
@@ -389,6 +397,41 @@ export function fakeContentfulPage(options: {
     return contentfulEntry(newObjectId("G"), "page", { ...options });
 }
 
+/**
+ * The settings that let the sites of one domain embed collections of the library: an entry of
+ * Contentful's `domainEmbeddingSettings` content type. A site names its domain in the frame's
+ * address (`?bl-domain=<domain>`). `collectionUrlKeys` lists the collections that it may show, as
+ * patterns separated by commas, in which "*" stands for any text; left out, it may show any.
+ */
+export function fakeDomainEmbeddingSettings(options: {
+    domain: string;
+    collectionUrlKeys?: string;
+}): ContentfulItem {
+    return contentfulEntry(newObjectId("D"), "domainEmbeddingSettings", {
+        domain: options.domain,
+        ...(options.collectionUrlKeys
+            ? { collectionUrlKeys: options.collectionUrlKeys }
+            : {}),
+    });
+}
+
+/**
+ * The older settings that let any site embed one collection: an entry of Contentful's
+ * `embeddingSettings` content type, whose urlKey is "embed-" and the urlKey of the collection that
+ * the frame's address names. Left out, `urlKey` is "embed-" and the urlKey of `collection`.
+ */
+export function fakeEmbeddingSettings(options: {
+    collection: ContentfulItem;
+    enabled: boolean;
+    urlKey?: string;
+}): ContentfulItem {
+    return contentfulEntry(newObjectId("E"), "embeddingSettings", {
+        urlKey: options.urlKey ?? `embed-${options.collection.fields.urlKey}`,
+        enabled: options.enabled,
+        collection: link("Entry", options.collection.sys.id),
+    });
+}
+
 function link(linkType: "Entry" | "Asset", id: string): ContentfulLink {
     return { sys: { type: "Link", linkType, id } };
 }
@@ -470,7 +513,11 @@ function standardEntries(): ContentfulItem[] {
 /** The Contentful space for the declared data. */
 export function buildContentfulSpace(data: FakeLibraryData): ContentfulSpace {
     return {
-        entries: [...standardEntries(), ...(data.collections ?? [])],
+        entries: [
+            ...standardEntries(),
+            ...(data.collections ?? []),
+            ...(data.embeddingSettings ?? []),
+        ],
         assets: [...everyAsset.values()],
     };
 }
