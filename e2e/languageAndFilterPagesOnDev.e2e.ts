@@ -29,7 +29,7 @@ async function listedBooksThatDoNotMatch(
     ids: string[],
     matches: (book: DevBookRecord) => boolean
 ): Promise<string[]> {
-    const records = await readDevBooks(ids, { leaveOutDeleted: true });
+    const records = await readDevBooks(ids);
     return records.filter((b) => !matches(b)).map((b) => b.title);
 }
 

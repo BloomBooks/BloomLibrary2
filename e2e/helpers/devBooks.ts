@@ -507,14 +507,11 @@ export function isDevBookAtLevel(book: DevBookRecord, level: string): boolean {
 
 /**
  * The records on dev of the books with these ids, with the fields that a search's facets match,
- * read from the test's own process. Fails when one of them is not on dev, unless
- * `leaveOutDeleted`: a page that lists dev's books can list a book that another test run made
- * and has deleted since, and such a book is then left out.
+ * read from the test's own process. A page that lists dev's books can list a book that another
+ * test run made and has deleted since, so a book that is no longer on dev is left out. Fails when
+ * none of them is on dev, since a test would then have nothing to check.
  */
-export async function readDevBooks(
-    ids: string[],
-    options: { leaveOutDeleted?: boolean } = {}
-): Promise<DevBookRecord[]> {
+export async function readDevBooks(ids: string[]): Promise<DevBookRecord[]> {
     const books: DevBookRecord[] = [];
     // A few at a time: dev's server answers 404 to a query whose address is much longer.
     const kAtATime = 20;
@@ -526,9 +523,10 @@ export async function readDevBooks(
         );
         books.push(...(found.results ?? []));
     }
-    const missing = ids.filter((id) => !books.some((b) => b.objectId === id));
-    if (missing.length && !options.leaveOutDeleted)
-        throw new Error(`dev has no books with the ids ${missing.join(", ")}`);
+    if (ids.length && !books.length)
+        throw new Error(
+            `dev has none of the books with the ids ${ids.join(", ")}`
+        );
     return books;
 }
 
