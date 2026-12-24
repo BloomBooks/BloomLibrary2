@@ -299,24 +299,31 @@ export async function pressRead(page: Page): Promise<PressResult> {
 }
 
 /**
- * Keep every file download that the page starts from now on, and answer it with an empty file,
- * so that a test on the fake library can see which file the page asked for. Returns a function
- * that gives the addresses asked for so far.
+ * Keep every file download that the page starts from now on, and answer it with a file of
+ * `bytes` zero bytes (an empty file unless given), so that a test on the fake library can see
+ * which file the page asked for. A page that asks only for the file's size (a HEAD request, as
+ * the app-hosted Download button does) gets the same answer, readable from the page's origin.
+ * Returns a function that gives the addresses asked for so far, HEAD requests left out.
  */
-export async function watchFileDownloads(page: Page): Promise<() => string[]> {
+export async function watchFileDownloads(
+    page: Page,
+    bytes = 0
+): Promise<() => string[]> {
     const asked: string[] = [];
     await page.route(
         (url) =>
             url.pathname.includes("/fs/") && url.searchParams.has("download"),
         async (route) => {
-            asked.push(route.request().url());
+            if (route.request().method() !== "HEAD")
+                asked.push(route.request().url());
             await route.fulfill({
                 status: 200,
                 contentType: "application/octet-stream",
                 headers: {
                     "Content-Disposition": 'attachment; filename="file"',
+                    "Access-Control-Allow-Origin": "*",
                 },
-                body: "",
+                body: Buffer.alloc(bytes),
             });
         }
     );
