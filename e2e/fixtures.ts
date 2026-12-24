@@ -11,6 +11,7 @@ import {
     deleteBooksLeftBehind,
     deleteDevBook,
     findHarvestedDevBookWithPdf,
+    HarvestedBookWanted,
     HarvestedDevBook,
     MadeBook,
     makeDevBook,
@@ -55,7 +56,9 @@ export interface DevBooks {
     /** A book that dev's harvester processed, with a PDF, that someone other than the test account
      * uploaded: a made book can borrow its files, and a test can use it as a book that the test
      * account does not own. */
-    findHarvestedBookWithPdf(): Promise<HarvestedDevBook>;
+    findHarvestedBookWithPdf(
+        wanted?: HarvestedBookWanted
+    ): Promise<HarvestedDevBook>;
 }
 
 type DevParseSession = Awaited<ReturnType<typeof signInToDevParse>>;
@@ -111,8 +114,8 @@ export const test = base.extend<{
                     made.push({ book, session });
                     return book;
                 },
-                findHarvestedBookWithPdf: () =>
-                    findHarvestedDevBookWithPdf(testerSession),
+                findHarvestedBookWithPdf: (wanted) =>
+                    findHarvestedDevBookWithPdf(testerSession, wanted),
             });
         } finally {
             try {

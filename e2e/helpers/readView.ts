@@ -62,7 +62,11 @@ export async function openReadViewByAddress(
     await waitForPlayerToStart(page, bookId);
 }
 
-async function waitForPlayerToStart(page: Page, bookId: string): Promise<void> {
+/** Wait until READ of the book shows a page and the player has finished starting the book. */
+export async function waitForPlayerToStart(
+    page: Page,
+    bookId: string
+): Promise<void> {
     await expect(
         shownPage(page),
         `READ of the book ${bookId} should show a page`

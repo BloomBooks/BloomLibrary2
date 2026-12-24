@@ -80,8 +80,10 @@ export function runParseQuery(
         .split(",")
         .map((s) => s.trim())
         .filter((s) => s);
+    // A nested include changes nothing in an empty answer, such as the answer to a book page's
+    // question for its related books.
     for (const path of includes)
-        if (path.includes("."))
+        if (path.includes(".") && matches.length > 0)
             throw new ParseQueryError(
                 `The fake Parse server does not support a nested include ("${path}").`
             );
