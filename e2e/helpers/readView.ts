@@ -720,13 +720,12 @@ export async function isFullScreen(page: Page): Promise<boolean> {
     return page.evaluate(() => document.fullscreenElement !== null);
 }
 
-/** Whether the player's bar offers its Full Screen button. */
+/** Whether the player's bar shows its Full Screen button where a reader can see it. */
 export async function isPlayerFullScreenButtonShown(
     page: Page
 ): Promise<boolean> {
-    return (
-        (await player(page)
-            .locator("#control-bar [aria-label='Full Screen']")
-            .count()) > 0
-    );
+    return player(page)
+        .locator("#control-bar button:has([aria-label='Full Screen'])")
+        .first()
+        .isVisible();
 }
