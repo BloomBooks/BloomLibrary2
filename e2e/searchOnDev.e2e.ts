@@ -2,6 +2,8 @@ import { expect, test } from "./fixtures";
 import { getAllBookIds } from "./helpers/collectionPage";
 import {
     DevBookRecord,
+    isDevBookAtLevel,
+    kLevelTags,
     readDevBooks,
     sampleDevBooks,
 } from "./helpers/devBooks";
@@ -53,17 +55,6 @@ function valueFromSample(
 const contains = (field: string | undefined, value: string) =>
     (field ?? "").toLowerCase().includes(value.toLowerCase());
 
-const kLevelTags = ["level:1", "level:2", "level:3", "level:4"];
-
-/** Whether the book is at `level`: its own level, or, when it has none, the computed one. */
-function isAtLevel(book: DevBookRecord, level: string): boolean {
-    const tags = book.tags ?? [];
-    const own = tags.filter((t) => kLevelTags.includes(t));
-    return own.length
-        ? own.every((t) => t === `level:${level}`)
-        : tags.includes(`computedLevel:${level}`);
-}
-
 interface FacetCase {
     /** What the search finds, in words, for the test's title. */
     finds: string;
@@ -108,7 +99,8 @@ const kFacetCases: FacetCase[] = [
                 (b) =>
                     b.tags?.find((t) => kLevelTags.includes(t))?.split(":")[1]
             )}`,
-        matches: (book, search) => isAtLevel(book, valueOf(search, "level")),
+        matches: (book, search) =>
+            isDevBookAtLevel(book, valueOf(search, "level")),
     },
     {
         finds: "feature: books with that feature",
@@ -215,7 +207,7 @@ const kFacetCases: FacetCase[] = [
                 return topic && level ? `${level} ${topic}` : undefined;
             }),
         matches: (book, search) =>
-            isAtLevel(book, valueOf(search, "level")) &&
+            isDevBookAtLevel(book, valueOf(search, "level")) &&
             (book.tags ?? []).includes(`topic:${valueOf(search, "topic")}`),
     },
 ];

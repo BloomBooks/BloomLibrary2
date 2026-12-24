@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 // A collection's page (`/<urlKey>`, CollectionPage.tsx): a banner with the collection's name, then
 // its books, in rows or as cards depending on the collection's layout (CollectionLayout.tsx).
@@ -219,6 +219,18 @@ export async function openBreadcrumb(page: Page, label: string): Promise<void> {
 }
 
 /**
+ * The name that a collection's page shows at the top of its banner (Blurb.tsx's h1), such as
+ * "French (français) books" on a language's page. Waits for the banner to show it. A page of part
+ * of a collection (`<urlKey>/:topic:Math`) has no banner; use `getBreadcrumbs` there.
+ */
+export async function getCollectionHeading(page: Page): Promise<string> {
+    // The banner comes before the rows of books, whose headings are h1s too.
+    const heading = page.getByRole("main").locator("h1").first();
+    await expect(heading).toBeVisible();
+    return ((await heading.textContent()) ?? "").trim();
+}
+
+/**
  * The numbers in the banner's "N books in M languages", which a by-language page shows; undefined
  * until it shows them.
  */
@@ -260,6 +272,30 @@ export async function getCollectionCards(
 }
 
 /**
+ * Press the Previous or Next arrow of the one-line row of cards (CardSwiper.tsx) that holds `card`
+ * until the row shows it, as a person does to reach a card that the row has moved out of view.
+ * The readers above leave each such row scrolled to its end.
+ */
+async function swipeCardIntoView(page: Page, card: Locator): Promise<void> {
+    const row = page.locator("li[role='region']").filter({ has: card });
+    for (let press = 0; press < 500; press++) {
+        const side = await card.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            if (box.left < 0) return "prev";
+            if (box.right > window.innerWidth) return "next";
+            return "shown";
+        });
+        if (side === "shown") return;
+        const arrow = row.locator(`.swiper-button-${side}`).first();
+        await arrow.scrollIntoViewIfNeeded();
+        await arrow.click();
+    }
+    throw new Error(
+        "A card was still out of view after 500 presses of its row's arrows."
+    );
+}
+
+/**
  * Click the card labelled `label` that leads to another collection, such as a language's card on
  * a by-language-cards page. Returns when that collection's page shows it. Fails naming the cards
  * there are.
@@ -283,6 +319,7 @@ export async function openCollectionCard(
         (await card.first().getAttribute("href")) ?? "",
         page.url()
     ).href;
+    await swipeCardIntoView(page, card.first());
     await card.first().click();
     await page.waitForURL(target);
     await waitForCollectionShown(page);
@@ -352,6 +389,7 @@ export async function openMoreCard(page: Page, heading: string): Promise<void> {
         (await card.first().getAttribute("href")) ?? "",
         page.url()
     ).href;
+    await swipeCardIntoView(page, card.first());
     await card.first().click();
     await page.waitForURL(target);
     await waitForCollectionShown(page);
