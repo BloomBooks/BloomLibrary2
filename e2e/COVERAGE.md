@@ -193,15 +193,15 @@ is small enough for one worker to test in one pull request.
 
 | Behavior | State | Test now | Cost | Backend | Sources |
 | --- | --- | --- | --- | --- | --- |
-| A page that embeds the library shows the collection that its Contentful settings allow for its domain, and refuses any other. | partly | unit: `components/Embedding/EmbeddingHost.test.ts` (`doesNameMatchPattern`) | medium | page | `components/Embedding/EmbeddingHost.tsx` |
-| Embedded, the library shows no breadcrumbs, no Translate button, no statistics and no report. | none | | low | page | `components/BookDetail/BookDetail.tsx`, `components/Routes.tsx` |
+| A page that embeds the library shows the collection that its Contentful settings allow for its domain, and refuses any other. | tested | `embedding.e2e.ts` (fake library): a domain's settings show the collections that match their patterns (case aside) and refuse another with "Embedded is not supported for embed-<urlKey>", show any collection when they list none, and do not let a frame that names another domain in; a collection's own settings show it while enabled, refuse it while not ("… is not enabled."), refuse a collection that they do not name ("Mismatch between the embed settings, …"), and a collection with neither kind of settings is refused; unit: `components/Embedding/EmbeddingHost.test.ts` (`doesNameMatchPattern`) | medium | page | `components/Embedding/EmbeddingHost.tsx` |
+| Embedded, the library shows no breadcrumbs, no Translate button, no statistics and no report. | tested | `embedding.e2e.ts` (fake library): a book's page under a collection's address shows the breadcrumbs "Home › <collection>" outside a frame and none in one, and a collection's statistics and report pages show the error page in a frame while the statistics page shows outside one; `bookPageButtons.e2e.ts` (fake library): an embedded book's page offers READ and no Translate | low | page | `components/BookDetail/BookDetail.tsx`, `components/Routes.tsx` |
 
 ## The site's language
 
 | Behavior | State | Test now | Cost | Backend | Sources |
 | --- | --- | --- | --- | --- | --- |
-| The site shows its own text in the browser's language when it has a translation, and in English otherwise. | partly | unit: `localization/GetLocalizations.test.tsx` (which files it asks for and keeps) | medium | page | `localization/LocalizationProvider.tsx`, `localization/GetLocalizations.ts` |
-| Collection names come in the site's language where Crowdin has them. | none | | low | page | `localization/CollectionLabel.tsx` |
+| The site shows its own text in the browser's language when it has a translation, and in English otherwise. | tested | `siteLanguage.e2e.ts` (fake library): in a French browser (fr-FR) the header's tabs show the French that the translation files give ("Lire", "Ressources") and "About", which they leave out, in English; in a browser whose language has no translation files (sw-KE) every tab is in English; unit: `localization/GetLocalizations.test.tsx` (which files it asks for and keeps) | medium | page | `localization/LocalizationProvider.tsx`, `localization/GetLocalizations.ts` |
+| Collection names come in the site's language where Crowdin has them. | tested | `siteLanguage.e2e.ts` (fake library): in a French browser, a collection's banner heading and breadcrumb, a row of books and a collection card show the French that the translation files give for "collection.<urlKey>", and a row and a card that they do not translate keep Contentful's name; with no translation files, every name is Contentful's | low | page | `localization/CollectionLabel.tsx` |
 | The site keeps working while Google Translate translates it. | tested | `googleTranslate.e2e.ts` | medium | page | `index.tsx` |
 
 ## Content pages and old addresses
