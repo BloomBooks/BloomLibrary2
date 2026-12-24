@@ -28,8 +28,10 @@ export interface FakeLanguage {
 /** A book of the fake library: a record of Parse's `books` class. */
 export type FakeBook = ParseRecord & { title: string; baseUrl: string };
 
-/** The Bloom API's reading statistics endpoints (`/v1/stats/reading/<endpoint>`). */
+/** The Bloom API's reading statistics endpoints (`/v1/stats/reading/<endpoint>`). A book's page
+ * asks `book` for the line of its own statistics. */
 export const kReadingStatsEndpoints = [
+    "book",
     "overview",
     "per-book",
     "per-day",
@@ -375,5 +377,7 @@ export function buildParseDatabase(data: FakeLibraryData): ParseDatabase {
         createdAt: "2025-01-01T00:00:00.000Z",
         updatedAt: "2025-01-01T00:00:00.000Z",
     }));
-    return { books, language: languageRecords, tag: tags };
+    // A book's page asks which books are translations of it (the relatedBooks class); the fake
+    // library holds none.
+    return { books, language: languageRecords, tag: tags, relatedBooks: [] };
 }

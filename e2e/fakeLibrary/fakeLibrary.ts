@@ -257,7 +257,8 @@ async function answerS3(route: Route, data: DeclaredData) {
             `This is no fake book's file; the fake library answers only for books that the test declared.`
         );
     // The harvester's thumbnails/thumbnail-256.png, or the legacy thumbnail-256.png in the upload.
-    if (!/\/thumbnail-\d+\.png$/.test(new URL(request.url()).pathname))
+    // The upload folder's path writes its slashes as %2f.
+    if (!/(\/|%2f)thumbnail-\d+\.png$/i.test(new URL(request.url()).pathname))
         throw new UnansweredRequest(
             `The fake library has no answer yet for this file of "${book.title}"; it answers only for thumbnails.`
         );

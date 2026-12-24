@@ -360,6 +360,26 @@ const kFieldsThatDescribeFiles = [
 /** The usernames of the test accounts of this suite and of BloomDesktop's (e2e-…@example.org). */
 const kTestAccountUsername = /^e2e-[^@]*@example\.org$/i;
 
+/** What a test needs of the harvested book whose files it borrows, beyond its PDF. */
+export interface HarvestedBookWanted {
+    /** A space in the name of the book's folder, which its files are named after. */
+    spaceInName?: boolean;
+    /** The harvester made the ePUB and the BloomPUB, and nobody hid either. */
+    everyDownload?: boolean;
+}
+
+/** Whether a format's entry in a record's `show` field offers it, as the site decides
+ * (src/model/ArtifactVisibilitySettings.ts): it exists, and nobody decided to hide it. */
+function isShown(entry: Record<string, unknown> | undefined): boolean {
+    return (
+        !!entry &&
+        entry.exists !== false &&
+        entry.user !== false &&
+        entry.librarian !== false &&
+        entry.harvester !== false
+    );
+}
+
 /**
  * Find a book on dev that the harvester processed, that has the PDF that Bloom uploads, and that
  * someone other than the suite's test accounts uploaded, so that a made book can borrow its files
@@ -367,7 +387,8 @@ const kTestAccountUsername = /^e2e-[^@]*@example\.org$/i;
  * matter, and changes as dev's books change.
  */
 export async function findHarvestedDevBookWithPdf(
-    session: ParseSession
+    session: ParseSession,
+    wanted: HarvestedBookWanted = {}
 ): Promise<HarvestedDevBook> {
     const where = {
         harvestState: "Done",
@@ -401,6 +422,15 @@ export async function findHarvestedDevBookWithPdf(
             // src/components/BookDetail/ArtifactHelper.ts).
             const folder = baseUrl.replace(/%2f$/i, "").split(/%2f/i).pop();
             if (!folder) continue;
+            // S3 writes a space in the folder's name as "+".
+            if (wanted.spaceInName && !folder.includes("+")) continue;
+            if (
+                wanted.everyDownload &&
+                !["epub", "bloomReader"].every((format) =>
+                    isShown(book.show?.[format])
+                )
+            )
+                continue;
             const pdfUrl = `${baseUrl}${folder}.pdf`;
             const head = await fetch(pdfUrl, {
                 method: "HEAD",

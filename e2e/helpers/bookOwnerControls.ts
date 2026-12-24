@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page, Response } from "@playwright/test";
+import { goPastDownloadToBloomDialogs } from "./bookPage";
 
 // A book's page as its owner sees it: the box that says "You have permission to modify this book",
 // with the Draft check box, the Formats panel (which of the book's files the page offers), the
@@ -345,16 +346,7 @@ export async function downloadIntoBloomForEditing(page: Page): Promise<void> {
     await page
         .getByRole("button", { name: "Download into Bloom for editing" })
         .click({ timeout: 30_000 });
-    const preflight = page
-        .getByRole("dialog")
-        .filter({ hasText: "Almost there…" });
-    const hereItComes = page
-        .getByRole("dialog")
-        .filter({ hasText: "Here it comes!" });
-    await expect(preflight.or(hereItComes)).toBeVisible();
-    if (await preflight.isVisible())
-        await preflight.getByRole("button", { name: "Download Book" }).click();
-    await expect(hereItComes).toBeVisible();
+    await goPastDownloadToBloomDialogs(page);
 }
 
 /** Press "Try downloading it again" in "Here it comes!". */
