@@ -2,6 +2,8 @@ import { expect } from "@playwright/test";
 import type { Dialog, FrameLocator, Locator, Page } from "@playwright/test";
 import { kDevSiteBaseUrl } from "../devSite";
 import { waitForPlayerToStart } from "./readView";
+import { fillSignInForm } from "./account";
+import type { TestAccount } from "./account";
 
 // A book's page as anybody sees it: READ, the button that hands the book to Bloom (Translate, or
 // "Get this Template" for a template), the phone's READ OFFLINE and Get Bloom Reader, and the PDF,
@@ -390,4 +392,121 @@ export async function pressTranslate(page: Page): Promise<PressResult> {
                 .filter({ hasText: /Almost there…|Here it comes!/ })
         ).toBeVisible({ timeout: 30_000 })
     );
+}
+
+// Report (src/components/BookDetail/ReportButton.tsx and ReportDialog.tsx): a signed-in person
+// writes their concern about the book, and Send hands it to the parse server's sendConcernEmail
+// function, which emails it to the team. Anybody else is asked to sign in.
+
+/** A report that the page sent: what it would have emailed to the team. */
+export interface ConcernReport {
+    fromAddress: string;
+    content: string;
+    bookId: string;
+}
+
+/**
+ * Catch every report that the page sends from now on, so that none reaches the server and no
+ * email goes out, and answer each as the server does when it sent the email. Returns a function
+ * that gives the reports caught so far. Call it before the page opens.
+ */
+export async function catchConcernReports(
+    page: Page
+): Promise<() => ConcernReport[]> {
+    const reports: ConcernReport[] = [];
+    await page.context().route("**/functions/sendConcernEmail", (route) => {
+        const corsHeaders = {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "*",
+            "Access-Control-Allow-Methods": "POST, OPTIONS",
+        };
+        if (route.request().method() === "OPTIONS")
+            return route.fulfill({ status: 204, headers: corsHeaders });
+        reports.push(route.request().postDataJSON() as ConcernReport);
+        return route.fulfill({
+            status: 200,
+            headers: corsHeaders,
+            contentType: "application/json",
+            body: JSON.stringify({ result: "" }),
+        });
+    });
+    return () => [...reports];
+}
+
+/** What the Report dialog shows: whether it asks the person to sign in, or, to a signed-in person,
+ * the book's title, the address that replies go to and whether Send can be pressed. */
+export interface ReportDialogShown {
+    asksToSignIn: boolean;
+    title?: string;
+    repliesTo?: string;
+    sendEnabled?: boolean;
+}
+
+function reportDialog(page: Page): Locator {
+    return page.getByRole("dialog");
+}
+
+/** Press the book's Report button, and return what the dialog that opens shows. */
+export async function pressReport(page: Page): Promise<ReportDialogShown> {
+    await page.getByRole("button", { name: "Report" }).click();
+    await expect(reportDialog(page)).toBeVisible();
+    return getReportDialog(page);
+}
+
+/** What the open Report dialog shows. */
+export async function getReportDialog(page: Page): Promise<ReportDialogShown> {
+    const dialog = reportDialog(page);
+    const signIn = dialog.locator("#please-sign-in");
+    const form = dialog.locator("#report-problem");
+    await expect(signIn.or(form)).toBeVisible();
+    if (await signIn.isVisible()) return { asksToSignIn: true };
+    const replies = await form
+        .getByText("Replies will be sent to the email address")
+        .innerText();
+    return {
+        asksToSignIn: false,
+        title: (await form.locator("h1").innerText()).trim(),
+        repliesTo: replies.split(":").pop()!.trim(),
+        sendEnabled: await dialog
+            .getByRole("button", { name: "Send" })
+            .isEnabled(),
+    };
+}
+
+/** Press the Report dialog's button that asks the person to sign in, and sign in as `account` in
+ * the sign-in dialog that it opens. Returns once the header shows the account signed in. */
+export async function signInFromReportDialog(
+    page: Page,
+    account: TestAccount
+): Promise<void> {
+    await reportDialog(page)
+        .locator("#please-sign-in")
+        .getByRole("button")
+        .click();
+    await fillSignInForm(page, account);
+}
+
+/** Type `concern` in the open Report dialog, as a signed-in person does. */
+export async function typeConcern(page: Page, concern: string): Promise<void> {
+    await reportDialog(page).locator("textarea").fill(concern);
+}
+
+/** Press the Report dialog's Send, and return the words of the alert with which the page then
+ * says how it went. */
+export async function sendReport(page: Page): Promise<string> {
+    const alert = page.waitForEvent("dialog", { timeout: 30_000 });
+    await reportDialog(page).getByRole("button", { name: "Send" }).click();
+    const shown = await alert;
+    const message = shown.message();
+    await shown.accept();
+    await expect(reportDialog(page)).toBeHidden();
+    return message;
+}
+
+/** Close the Report dialog with its Close (or Cancel) button, sending nothing. */
+export async function closeReportDialog(page: Page): Promise<void> {
+    await reportDialog(page)
+        .getByRole("button", { name: /^(Close|Cancel)$/ })
+        .click();
+    await expect(reportDialog(page)).toBeHidden();
 }
