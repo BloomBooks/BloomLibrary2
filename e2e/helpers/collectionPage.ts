@@ -340,9 +340,17 @@ export async function openCollectionCard(
     const card = page.locator(kCollectionCardSelector).filter({
         has: page.getByRole("heading", { level: 2, name: label, exact: true }),
     });
-    // Reading the cards first waits until the page has drawn them.
-    const labels = (await getCollectionCards(page)).map((c) => c.label);
-    if ((await card.count()) === 0) {
+    // A row shows "Loading Cards..." before it draws its cards, and a lazy row draws them only
+    // once it is scrolled into view, so read the cards again until the one wanted is there.
+    let labels: string[] = [];
+    try {
+        await expect
+            .poll(async () => {
+                labels = (await getCollectionCards(page)).map((c) => c.label);
+                return labels.includes(label);
+            })
+            .toBe(true);
+    } catch {
         throw new Error(
             `The page has no card labelled "${label}". Its cards: ${
                 labels.map((l) => `"${l}"`).join(", ") || "none"
