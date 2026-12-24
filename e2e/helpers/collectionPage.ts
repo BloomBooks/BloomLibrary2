@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Frame, FrameLocator, Locator, Page } from "@playwright/test";
 
 // A collection's page (`/<urlKey>`, CollectionPage.tsx): a banner with the collection's name, then
 // its books, in rows or as cards depending on the collection's layout (CollectionLayout.tsx).
@@ -17,6 +17,9 @@ import type { Locator, Page } from "@playwright/test";
 // page fills in as its queries come back. So the readers scroll everything into view first, and
 // read what is there now: assert on them with `expect.poll`, which reads again until the page
 // shows what the test expects.
+//
+// The readers of rows and breadcrumbs also read a frame in which another site embeds the library
+// (helpers/embedding.ts).
 
 /** One row of books on a collection page: its heading (without the book count that some rows add
  * to it), and the titles of its books in order. */
@@ -56,7 +59,7 @@ async function waitForCollectionShown(page: Page): Promise<void> {
  * Scroll every row and card that has not rendered yet into view, so that it renders, and press
  * every one-line row's Next arrow until it shows its last card. Fails if one stays unrendered.
  */
-export async function revealLazyContent(page: Page): Promise<void> {
+export async function revealLazyContent(page: Page | Frame): Promise<void> {
     await revealLazyPlaceholders(page);
     await scrollEveryCardRowToItsEnd(page);
     await revealLazyPlaceholders(page);
@@ -68,7 +71,7 @@ export async function revealLazyContent(page: Page): Promise<void> {
  * view, and leaves out all but its first 20 until it is scrolled, so a reader that did not scroll
  * would see only the first few.
  */
-async function scrollEveryCardRowToItsEnd(page: Page): Promise<void> {
+async function scrollEveryCardRowToItsEnd(page: Page | Frame): Promise<void> {
     const kNextArrow =
         "li[role='region'] .swiper-button-next:not(.swiper-button-disabled):not(.swiper-button-lock)";
     for (let press = 0; press < 500; press++) {
@@ -82,7 +85,7 @@ async function scrollEveryCardRowToItsEnd(page: Page): Promise<void> {
     );
 }
 
-async function revealLazyPlaceholders(page: Page): Promise<void> {
+async function revealLazyPlaceholders(page: Page | Frame): Promise<void> {
     // BookGroup's own placeholder, and react-lazyload's default one around a book card. A row
     // that renders can bring placeholders of its own for its book cards, so the helper waits for
     // each placeholder it scrolled to to go, rather than for the number of them to fall.
@@ -110,7 +113,7 @@ async function revealLazyPlaceholders(page: Page): Promise<void> {
 }
 
 /** Every row of books on the page, top to bottom. */
-export async function getBookRows(page: Page): Promise<BookRow[]> {
+export async function getBookRows(page: Page | Frame): Promise<BookRow[]> {
     await revealLazyContent(page);
     return page.locator("li[role='region']").evaluateAll((rows) =>
         rows.map((row) => ({
@@ -137,7 +140,7 @@ export async function getBookRows(page: Page): Promise<BookRow[]> {
 }
 
 /** The titles of every book on the page, top to bottom, whatever row each is in. */
-export async function getAllBookTitles(page: Page): Promise<string[]> {
+export async function getAllBookTitles(page: Page | Frame): Promise<string[]> {
     return (await getBookRows(page)).flatMap((row) => row.books);
 }
 
@@ -164,7 +167,7 @@ export interface Breadcrumb {
 }
 
 // The breadcrumbs (Breadcrumbs.tsx) are a list whose first item is the link "Home".
-function breadcrumbList(page: Page) {
+function breadcrumbList(page: Page | Frame | FrameLocator) {
     return page
         .getByRole("main")
         .getByRole("list")
@@ -175,7 +178,9 @@ function breadcrumbList(page: Page) {
 }
 
 /** The page's breadcrumbs, from "Home" on. */
-export async function getBreadcrumbs(page: Page): Promise<Breadcrumb[]> {
+export async function getBreadcrumbs(
+    page: Page | Frame | FrameLocator
+): Promise<Breadcrumb[]> {
     return breadcrumbList(page)
         .locator(":scope > li")
         .evaluateAll((items) =>

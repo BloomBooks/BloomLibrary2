@@ -121,13 +121,18 @@ export async function openBookPageForButtons(
 
 /**
  * Open a book's page inside a frame of another page, as a site that embeds Bloom Library does, and
- * return the frame once it shows the book's title and its downloads.
+ * return the frame once it shows the book's title and its downloads. With `collection`, the page's
+ * address is the book's within that collection (`/<collection>/book/<id>`), as when a card of the
+ * collection opened it.
  */
 export async function openBookPageEmbedded(
     page: Page,
-    bookId: string
+    bookId: string,
+    collection?: string
 ): Promise<FrameLocator> {
-    const address = `${kDevSiteBaseUrl}/book/${bookId}`;
+    const address = `${kDevSiteBaseUrl}/${
+        collection ? `${collection}/` : ""
+    }book/${bookId}`;
     await page.setContent(
         `<iframe id="embedded-library" src="${address}" style="width: 1200px; height: 900px"></iframe>`
     );
