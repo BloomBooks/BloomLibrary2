@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 
 // A collection's page (`/<urlKey>`, CollectionPage.tsx): a banner with the collection's name, then
 // its books, in rows or as cards depending on the collection's layout (CollectionLayout.tsx).
@@ -340,8 +340,17 @@ export async function openCollectionCard(
     const card = page.locator(kCollectionCardSelector).filter({
         has: page.getByRole("heading", { level: 2, name: label, exact: true }),
     });
-    if ((await card.count()) === 0) {
-        const labels = (await getCollectionCards(page)).map((c) => c.label);
+    // A row shows "Loading Cards..." before it draws its cards, and a lazy row draws them only
+    // once it is scrolled into view, so read the cards again until the one wanted is there.
+    let labels: string[] = [];
+    try {
+        await expect
+            .poll(async () => {
+                labels = (await getCollectionCards(page)).map((c) => c.label);
+                return labels.includes(label);
+            })
+            .toBe(true);
+    } catch {
         throw new Error(
             `The page has no card labelled "${label}". Its cards: ${
                 labels.map((l) => `"${l}"`).join(", ") || "none"
@@ -541,4 +550,121 @@ export async function openBookCard(page: Page, bookId: string): Promise<void> {
     await page.waitForURL(new RegExp(`/book/${bookId}([?#]|$)`));
     // A book's page names the book in its h1 once it has the book's record.
     await expect(page.getByRole("main").locator("h1").first()).toBeVisible();
+}
+
+/** A link at the top of a collection's page that downloads a set of its books, or that gets an app
+ * of its language: its words and the address that it goes to. */
+export interface CollectionDownloadButton {
+    label: string;
+    href: string;
+}
+
+// The words of the buttons that download a collection's BloomPUB bundle or Bloom source bundle
+// (DownloadBundleButton in CollectionPage.tsx), and the alternative text of the Alpha Tiles logo on
+// the card that gets the collection's Alpha Tiles app (AlphaTilesButton.tsx).
+const kBundleButtonLabels = [
+    "Download this set of books to Bloom Reader",
+    "Download this set of shellbooks for translating in Bloom Editor",
+];
+const kAlphaTilesLogoAlt = "Alpha Tiles Logo";
+
+function collectionDownloadButtons(page: Page): Locator {
+    const links = page.getByRole("main").getByRole("link");
+    return links
+        .filter({
+            hasText: new RegExp(`^\\s*(${kBundleButtonLabels.join("|")})\\s*$`),
+        })
+        .or(
+            links.filter({
+                has: page.locator(`img[alt="${kAlphaTilesLogoAlt}"]`),
+            })
+        );
+}
+
+/**
+ * The buttons that the collection's page offers to download a set of its books (a BloomPUB bundle,
+ * a Bloom source bundle) or to get its Alpha Tiles app, top to bottom. Their words are as the
+ * page shows them, with each line break as a space.
+ */
+export async function getCollectionDownloadButtons(
+    page: Page
+): Promise<CollectionDownloadButton[]> {
+    await waitForCollectionShown(page);
+    return collectionDownloadButtons(page).evaluateAll((links) =>
+        links.map((link) => {
+            // Its text nodes, not innerText, since the bundle buttons show their words in capitals.
+            const texts: string[] = [];
+            const walker = document.createTreeWalker(
+                link,
+                NodeFilter.SHOW_TEXT
+            );
+            while (walker.nextNode())
+                texts.push(walker.currentNode.nodeValue ?? "");
+            return {
+                label: texts.join(" ").replace(/\s+/g, " ").trim(),
+                href: link.getAttribute("href") ?? "",
+            };
+        })
+    );
+}
+
+/**
+ * Press the collection's download button whose words start with `label`, as a person does, and
+ * return the address that the browser then asked for. The answer is an empty file, so nothing is
+ * downloaded from the real address. Fails naming the buttons that the page offers when none has
+ * those words.
+ */
+export async function pressCollectionDownloadButton(
+    page: Page,
+    label: string
+): Promise<string> {
+    const buttons = await getCollectionDownloadButtons(page);
+    const button = buttons.find((b) => b.label.startsWith(label));
+    if (!button)
+        throw new Error(
+            `The collection's page offers no button "${label}". It offers: ${
+                buttons.map((b) => `"${b.label}"`).join(", ") || "none"
+            }`
+        );
+    const target = new URL(button.href, page.url()).href;
+    // Routes added later run first, so this one answers before the fake library's.
+    let resolveAsked: (address: string) => void;
+    const asked = new Promise<string>((resolve) => (resolveAsked = resolve));
+    const answer = async (route: Route) => {
+        resolveAsked(route.request().url());
+        await route.fulfill({
+            status: 200,
+            contentType: "application/octet-stream",
+            headers: { "Content-Disposition": "attachment" },
+            body: "",
+        });
+    };
+    const isTarget = (url: URL) => url.href === target;
+    await page.context().route(isTarget, answer);
+    try {
+        await collectionDownloadButtons(page)
+            .filter({ hasText: label })
+            .first()
+            .click();
+        return await asked;
+    } finally {
+        await page.context().unroute(isTarget, answer);
+    }
+}
+
+/** How far down the page is scrolled, in pixels. */
+export async function getScrollTop(page: Page): Promise<number> {
+    return page.evaluate(() => window.scrollY);
+}
+
+/** Scroll the page down by `pixels`, as a person does with the scroll bar, once every row and card
+ * has been drawn. Returns how far down the page is then. */
+export async function scrollPageDownBy(
+    page: Page,
+    pixels: number
+): Promise<number> {
+    await revealLazyContent(page);
+    await page.evaluate((y) => window.scrollTo(0, y), pixels);
+    await expect.poll(() => getScrollTop(page)).toBe(pixels);
+    return getScrollTop(page);
 }

@@ -41,6 +41,69 @@ export async function getBanner(
     };
 }
 
+/** What the banner shows of its pictures, each by the file name that ends its address. */
+export interface BannerPictures {
+    /** The picture behind the banner's text, or undefined when it has none. */
+    background: string | undefined;
+    /** The logo beside the banner's text and its alternative text, or undefined when it has none. */
+    logo: { fileName: string; altText: string } | undefined;
+}
+
+function bannerOverlay(page: Page) {
+    return page.getByRole("main").locator("#contrast-overlay").first();
+}
+
+function fileNameOf(address: string): string {
+    return decodeURIComponent(
+        new URL(address, "https://x/").pathname.split("/").pop() ?? ""
+    );
+}
+
+/** The pictures that the banner at the top of a collection's page shows, once it shows its title.
+ * The background picture is the CSS background of the box around the banner's text. */
+export async function getBannerPictures(page: Page): Promise<BannerPictures> {
+    await expect(bannerTitle(page)).toBeVisible();
+    const overlay = bannerOverlay(page);
+    const backgroundCss = await overlay.evaluate(
+        (box) => getComputedStyle(box.parentElement!).backgroundImage
+    );
+    const background = /url\("?([^")]+)"?\)/.exec(backgroundCss)?.[1];
+    const logo = overlay.locator("img").first();
+    const hasLogo = (await logo.count()) > 0;
+    if (hasLogo) await expect(logo).toBeVisible();
+    return {
+        background: background ? fileNameOf(background) : undefined,
+        logo: hasLogo
+            ? {
+                  fileName: fileNameOf((await logo.getAttribute("src")) ?? ""),
+                  altText: (await logo.getAttribute("alt")) ?? "",
+              }
+            : undefined,
+    };
+}
+
+/**
+ * The credits of the banner's background picture, which a person reads by pointing at the banner's
+ * "Image Credits" button, or undefined when the banner offers no such button.
+ */
+export async function getBannerPictureCredits(
+    page: Page
+): Promise<string | undefined> {
+    await expect(bannerTitle(page)).toBeVisible();
+    const button = bannerOverlay(page).getByRole("button", {
+        name: "Image Credits",
+    });
+    if ((await button.count()) === 0) return undefined;
+    await button.hover();
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeVisible();
+    const credits = (await tooltip.innerText()).trim();
+    // Move away, so that the tooltip does not cover what the test looks at next.
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toBeHidden();
+    return credits;
+}
+
 /** One card of the language chooser. */
 export interface LanguageChooserCard {
     /** The address that it opens, such as `/language:fr`. */
