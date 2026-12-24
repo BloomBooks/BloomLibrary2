@@ -492,11 +492,29 @@ function searchedFieldsQuery(where: unknown, limit: number): string {
     )}&where=${encodeURIComponent(JSON.stringify(where))}`;
 }
 
+/** The tags of the levels that a person can set on a book. */
+export const kLevelTags = ["level:1", "level:2", "level:3", "level:4"];
+
+/** Whether the book is at `level` as the site's level filter sees it: its own level, or, when it
+ * has none, the computed one. */
+export function isDevBookAtLevel(book: DevBookRecord, level: string): boolean {
+    const tags = book.tags ?? [];
+    const own = tags.filter((t) => kLevelTags.includes(t));
+    return own.length
+        ? own.every((t) => t === `level:${level}`)
+        : tags.includes(`computedLevel:${level}`);
+}
+
 /**
  * The records on dev of the books with these ids, with the fields that a search's facets match,
- * read from the test's own process. Fails when one of them is not on dev.
+ * read from the test's own process. Fails when one of them is not on dev, unless
+ * `leaveOutDeleted`: a page that lists dev's books can list a book that another test run made
+ * and has deleted since, and such a book is then left out.
  */
-export async function readDevBooks(ids: string[]): Promise<DevBookRecord[]> {
+export async function readDevBooks(
+    ids: string[],
+    options: { leaveOutDeleted?: boolean } = {}
+): Promise<DevBookRecord[]> {
     const books: DevBookRecord[] = [];
     // A few at a time: dev's server answers 404 to a query whose address is much longer.
     const kAtATime = 20;
@@ -509,7 +527,7 @@ export async function readDevBooks(ids: string[]): Promise<DevBookRecord[]> {
         books.push(...(found.results ?? []));
     }
     const missing = ids.filter((id) => !books.some((b) => b.objectId === id));
-    if (missing.length)
+    if (missing.length && !options.leaveOutDeleted)
         throw new Error(`dev has no books with the ids ${missing.join(", ")}`);
     return books;
 }
