@@ -275,18 +275,51 @@ export async function getCollectionCards(
  * Press the Previous or Next arrow of the one-line row of cards (CardSwiper.tsx) that holds `card`
  * until the row shows it, as a person does to reach a card that the row has moved out of view.
  * The readers above leave each such row scrolled to its end.
+ *
+ * A row shows a card only where the row's swiper does not clip it and no arrow that it shows
+ * covers it, which can be inside the window: a card under the Previous arrow at the row's left
+ * edge is out of view. When the arrow that would bring the card in is disabled, the row can move
+ * no further, and the card is left where it is.
  */
 async function swipeCardIntoView(page: Page, card: Locator): Promise<void> {
     const row = page.locator("li[role='region']").filter({ has: card });
     for (let press = 0; press < 500; press++) {
         const side = await card.evaluate((el) => {
             const box = el.getBoundingClientRect();
-            if (box.left < 0) return "prev";
-            if (box.right > window.innerWidth) return "next";
+            let left = 0;
+            let right = window.innerWidth;
+            const swiper = el.closest(".swiper-container");
+            if (swiper) {
+                const area = swiper.getBoundingClientRect();
+                left = Math.max(left, area.left);
+                right = Math.min(right, area.right);
+                for (const arrow of Array.from(
+                    swiper.querySelectorAll(
+                        ":scope > .swiper-button-prev, :scope > .swiper-button-next"
+                    )
+                )) {
+                    if (
+                        getComputedStyle(arrow).visibility === "hidden" ||
+                        getComputedStyle(arrow).display === "none"
+                    )
+                        continue;
+                    const arrowBox = arrow.getBoundingClientRect();
+                    if (arrow.classList.contains("swiper-button-prev"))
+                        left = Math.max(left, arrowBox.right);
+                    else right = Math.min(right, arrowBox.left);
+                }
+            }
+            if (box.left < left) return "prev";
+            if (box.right > right) return "next";
             return "shown";
         });
         if (side === "shown") return;
-        const arrow = row.locator(`.swiper-button-${side}`).first();
+        const arrow = row
+            .locator(
+                `.swiper-button-${side}:not(.swiper-button-disabled):not(.swiper-button-lock)`
+            )
+            .first();
+        if ((await arrow.count()) === 0) return;
         await arrow.scrollIntoViewIfNeeded();
         await arrow.click();
     }
