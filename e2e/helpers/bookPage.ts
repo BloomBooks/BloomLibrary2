@@ -9,8 +9,8 @@ import { waitForPlayerToStart } from "./readView";
 // DownloadsGroup.tsx).
 //
 // The page decides which buttons to show from the book's record and from the device that it runs
-// on (src/components/OSFeaturesContext.tsx reads the browser's user agent once, as the page
-// loads), so a test that plays a phone sets the user agent for its whole browser context.
+// on (src/components/OSFeaturesContext.tsx reads the browser's user agent and platform once, as
+// the page loads), so a test that plays a phone calls playDevice before the page opens.
 //
 // When the uploader limited a book to one country, a press asks a service where the visitor is
 // (Book.checkCountryPermissions in src/model/Book.ts), and outside that country the page refuses
@@ -22,6 +22,40 @@ export type DownloadFormat = "pdf" | "epub" | "bloomReader";
 /** How the page shows a download: an icon that downloads, a grey icon that does nothing, or no
  * icon at all. */
 export type DownloadShown = "offered" | "disabled" | "hidden";
+
+/** The devices that a test can play, as the browser describes them to the page. */
+const kDevices = {
+    androidPhone: {
+        userAgent:
+            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+        platform: "Linux armv8l",
+    },
+    iPhone: {
+        userAgent:
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+        platform: "iPhone",
+    },
+};
+export type Device = keyof typeof kDevices;
+
+/**
+ * From now on, have the browser describe itself to the page as `device`: its user agent,
+ * appVersion and platform, whatever machine the test runs on (the platform of Chrome on a Linux
+ * runner says Linux, which the site takes for a computer that runs Bloom). Call it before the page
+ * opens.
+ */
+export async function playDevice(page: Page, device: Device): Promise<void> {
+    await page.addInitScript((description) => {
+        const define = (name: string, value: string) =>
+            Object.defineProperty(Navigator.prototype, name, {
+                get: () => value,
+                configurable: true,
+            });
+        define("userAgent", description.userAgent);
+        define("appVersion", description.userAgent.replace(/^Mozilla\//, ""));
+        define("platform", description.platform);
+    }, kDevices[device]);
+}
 
 /** The buttons that a book's page shows. */
 export interface BookPageButtons {

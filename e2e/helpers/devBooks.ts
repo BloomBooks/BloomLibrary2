@@ -364,7 +364,8 @@ const kTestAccountUsername = /^e2e-[^@]*@example\.org$/i;
 export interface HarvestedBookWanted {
     /** A space in the name of the book's folder, which its files are named after. */
     spaceInName?: boolean;
-    /** The harvester made the ePUB and the BloomPUB, and nobody hid either. */
+    /** Nobody hid the PDF, the harvester made the ePUB and a BloomPUB (a .bloompub, not an
+     * older .bloomd), and nobody hid either. */
     everyDownload?: boolean;
 }
 
@@ -426,8 +427,10 @@ export async function findHarvestedDevBookWithPdf(
             if (wanted.spaceInName && !folder.includes("+")) continue;
             if (
                 wanted.everyDownload &&
-                !["epub", "bloomReader"].every((format) =>
-                    isShown(book.show?.[format])
+                !(
+                    ["pdf", "epub", "bloomReader"].every((format) =>
+                        isShown(book.show?.[format])
+                    ) && book.bloomPUBVersion >= 1
                 )
             )
                 continue;

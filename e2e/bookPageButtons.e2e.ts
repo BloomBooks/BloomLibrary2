@@ -11,6 +11,7 @@ import {
     openBookPageEmbedded,
     openBookPageForButtons,
     placeVisitorInCountry,
+    playDevice,
     pressDownload,
     pressRead,
     pressTranslate,
@@ -326,17 +327,10 @@ test.describe("on a computer", () => {
     });
 });
 
-// Chrome on an Android phone, and Safari on an iPhone. The page reads the user agent as it loads.
-const kAndroidPhone =
-    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
-const kIPhone =
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-
+// Chrome on an Android phone, and Safari on an iPhone, with a phone's screen.
 test.describe("on an Android phone", () => {
-    test.use({
-        userAgent: kAndroidPhone,
-        viewport: { width: 412, height: 915 },
-    });
+    test.use({ viewport: { width: 412, height: 915 } });
+    test.beforeEach(({ page }) => playDevice(page, "androidPhone"));
 
     test("a harvested book offers READ OFFLINE and Get Bloom Reader in place of the BloomPUB download, and no Translate", async ({
         page,
@@ -407,7 +401,8 @@ test.describe("on an Android phone", () => {
 });
 
 test.describe("on an iPhone", () => {
-    test.use({ userAgent: kIPhone, viewport: { width: 390, height: 844 } });
+    test.use({ viewport: { width: 390, height: 844 } });
+    test.beforeEach(({ page }) => playDevice(page, "iPhone"));
 
     test("a harvested book offers neither READ OFFLINE nor Get Bloom Reader, no BloomPUB, and no Translate", async ({
         page,
