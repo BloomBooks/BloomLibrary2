@@ -4,6 +4,7 @@ import {
     getSignedInEmail,
     signInAs,
     testAccountEmail,
+    watchServerLogin,
 } from "./helpers/account";
 import {
     closeLoginForEditorMessage,
@@ -22,6 +23,7 @@ test("Signing in from Bloom tells Bloom who signed in, then offers My Books", as
 }) => {
     const callsToBloom = await watchCallsToBloom(page, kFakeBloomPort);
     await openLoginForEditor(page, kFakeBloomPort);
+    const serverLogin = watchServerLogin(page);
     await fillSignInForm(page, "tester");
 
     expect(await getLoginForEditorMessage(page)).toBe(
@@ -31,8 +33,7 @@ test("Signing in from Bloom tells Bloom who signed in, then offers My Books", as
     expect(calls.map((call) => call.endpoint)).toEqual(["login"]);
     expect(calls[0].body).toEqual({
         email: testAccountEmail("tester"),
-        sessionToken: expect.stringMatching(/^r:/),
-        userId: expect.stringMatching(/^\w{10}$/),
+        ...(await serverLogin),
         photoUrl: null,
     });
     expect(await closeLoginForEditorMessage(page)).toBe("/my-books");

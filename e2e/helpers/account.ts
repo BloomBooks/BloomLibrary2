@@ -132,12 +132,36 @@ export async function fillSignInForm(
         { timeout: 30_000 }
     );
     await page.locator(".firebaseui-id-submit").click();
-    await roleAnswer;
+    // The response comes with its headers; the site reads its body and sets the role after that.
+    await (await roleAnswer).finished();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
     await expect(
         page.locator(kSignedInUserMenuButton),
         `The site did not show a signed-in user after signing in as ${email}`
     ).toBeVisible({ timeout: 30_000 });
+}
+
+/** The session that the server gave the site when the person signed in. */
+export interface ServerLogin {
+    sessionToken: string;
+    userId: string;
+}
+
+/**
+ * Watch for the next sign-in, and resolve with the session that the server gives the site for it
+ * (the answer to the site's login request, src/connection/ParseServerConnection.ts
+ * `connectParseServer`). Call it before signing in.
+ */
+export async function watchServerLogin(page: Page): Promise<ServerLogin> {
+    const response = await page.waitForResponse(
+        (r) =>
+            new URL(r.url()).pathname.endsWith("/users") &&
+            r.request().method() === "POST",
+        { timeout: 60_000 }
+    );
+    const body = await response.json();
+    return { sessionToken: body.sessionToken, userId: body.objectId };
 }
 
 // The header's user menu (src/components/User/UserMenu.tsx) is one of two buttons: a stranger's
