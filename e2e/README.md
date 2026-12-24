@@ -142,6 +142,9 @@ test("...", async ({ page, fakeLibrary }) => {
   (`readingStats` in `fakeLibrary.add`, with builders such as `fakeDailyReaderSessions`, `fakeCityReads` and
   `fakeBookReadingStats`), in the API's own format. The fake answers each endpoint with its rows
   whatever the filter; an endpoint with none declared answers with no rows.
+- **A book has no review comments.** Once READ tells bloom-player who is reading a draft, the
+  player asks bloom-core-supabase's `reviewComments` function for the book's comments; the fake
+  answers that it has none, and refuses any request that would write one.
 - **A request that the fake cannot answer fails the test**, which lists its URL and the reason: an
   unknown Parse class or operator, a Contentful query parameter, a book file other than a
   thumbnail, any write, and any request to another server. So a page that starts depending on

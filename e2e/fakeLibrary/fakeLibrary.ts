@@ -8,9 +8,10 @@
 //
 // Every request that leaves the local dev server is one of these:
 // - for Parse, Contentful, S3 or the Bloom API's reading statistics: answered from the declared
-//   data. A request that the fake does not
-//   know how to answer (a class, an endpoint, an operator, a file it has no answer for) is a
-//   problem;
+//   data. A request that the fake does not know how to answer (a class, an endpoint, an
+//   operator, a file it has no answer for) is a problem;
+// - for a book's review comments (bloom-player asks once READ tells it who is reading):
+//   answered with none;
 // - for analytics, error reporting or web fonts: blocked, since nothing a test checks comes from
 //   them;
 // - anything else: a problem, and blocked.
@@ -49,6 +50,10 @@ const kParseHost = parseServerHost(DataSource.Dev);
 // The image of the site's footer, which is on Contentful's image server but is no collection's.
 const kFooterImagePath = "PoweredByContentful";
 
+// The server that bloom-player asks for the comments on a dev book once READ tells it who is
+// reading (getReviewApiUrl in src/connection/ApiConnection.ts).
+const kReviewCommentsHost = "mwatyhkxsprxgnkcbalq.supabase.co";
+
 // Hosts whose requests are blocked without complaint: analytics, error reporting and web fonts.
 const kBlockedHosts = [
     /(^|\.)mxpnl\.com$/,
@@ -77,6 +82,7 @@ function answererFor(hostname: string): Answerer | undefined {
     if (hostname === "images.ctfassets.net") return answerContentfulImage;
     if (hostname === "s3.amazonaws.com") return answerS3;
     if (hostname === kBloomApiHost) return answerReadingStats;
+    if (hostname === kReviewCommentsHost) return answerReviewComments;
     return undefined;
 }
 
@@ -286,5 +292,26 @@ async function answerReadingStats(route: Route, data: DeclaredData) {
         headers: corsHeaders(request),
         contentType: "application/json; charset=utf-8",
         body: JSON.stringify({ stats: data.readingStats[endpoint] ?? [] }),
+    });
+}
+
+/** bloom-player's question for a book's review comments (reviewApi.ts in bloom-player): answered
+ * with no comments, in the reviewComments function's format. The fake answers nothing that would
+ * write a comment. */
+async function answerReviewComments(route: Route) {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (
+        request.method() !== "GET" ||
+        !/^\/functions\/v1\/reviewComments\/[^/]+$/.test(pathname)
+    )
+        throw new UnansweredRequest(
+            "The fake review-comments server answers only a question for a book's comments (GET /functions/v1/reviewComments/<book>), and holds none."
+        );
+    await route.fulfill({
+        status: 200,
+        headers: corsHeaders(request),
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify({ threads: [] }),
     });
 }
