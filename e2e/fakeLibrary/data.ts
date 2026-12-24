@@ -257,6 +257,9 @@ export interface FakeCollectionOptions {
     /** Its child collections, in the order that Contentful lists them. Each must be in the
      * library too. */
     childCollections?: ContentfulItem[];
+    /** Its banner (made with fakeBanner), which must be in the library too. Left out, the
+     * default banner for its kind of collection. */
+    banner?: ContentfulItem;
     /** Any other fields of the entry, as Contentful sends them. */
     fields?: Record<string, unknown>;
 }
@@ -278,8 +281,35 @@ export function fakeCollection(options: FakeCollectionOptions): ContentfulItem {
                   ),
               }
             : {}),
+        ...(options.banner
+            ? { banner: link("Entry", options.banner.sys.id) }
+            : {}),
         ...options.fields,
     });
+}
+
+/** A banner: an entry of Contentful's `pageBanner` content type, which a collection names with
+ * fakeCollection's `banner`. It shows its title and its description (markdown). */
+export function fakeBanner(options: {
+    title: string;
+    description?: string;
+}): ContentfulItem {
+    return contentfulEntry(newObjectId("P"), "pageBanner", {
+        title: options.title,
+        hideTitle: false,
+        localization: "No",
+        ...(options.description ? { description: options.description } : {}),
+    });
+}
+
+/** A page of the site's own content (`/page/.../<urlKey>`): an entry of Contentful's `page` content
+ * type, with its title and its body in markdown. */
+export function fakeContentfulPage(options: {
+    urlKey: string;
+    label: string;
+    markdownBody: string;
+}): ContentfulItem {
+    return contentfulEntry(newObjectId("G"), "page", { ...options });
 }
 
 function link(linkType: "Entry" | "Asset", id: string): ContentfulLink {

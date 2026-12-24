@@ -53,10 +53,10 @@ async function waitForCollectionShown(page: Page): Promise<void> {
 }
 
 /**
- * Scroll every row and card that has not rendered yet into view, so that it renders. Fails if one
- * stays unrendered.
+ * Scroll every row and card that has not rendered yet into view, so that it renders, and press
+ * every one-line row's Next arrow until it shows its last card. Fails if one stays unrendered.
  */
-async function revealLazyContent(page: Page): Promise<void> {
+export async function revealLazyContent(page: Page): Promise<void> {
     await revealLazyPlaceholders(page);
     await scrollEveryCardRowToItsEnd(page);
     await revealLazyPlaceholders(page);
@@ -114,8 +114,15 @@ export async function getBookRows(page: Page): Promise<BookRow[]> {
     await revealLazyContent(page);
     return page.locator("li[role='region']").evaluateAll((rows) =>
         rows.map((row) => ({
-            // The row's name; its h1 can also hold a book count.
-            heading: (row.getAttribute("aria-label") ?? "").trim(),
+            // The row's name; its h1 can also hold a book count. The home page's language chooser
+            // names itself by its heading's id instead.
+            heading: (
+                row.getAttribute("aria-label") ??
+                document.getElementById(
+                    row.getAttribute("aria-labelledby") ?? ""
+                )?.textContent ??
+                ""
+            ).trim(),
             books: Array.from(row.querySelectorAll("a[href*='/book/']")).map(
                 (card) =>
                     // A book card holds its thumbnail, its level bar (a div), its title (a div), and
@@ -268,18 +275,51 @@ export async function getCollectionCards(
  * Press the Previous or Next arrow of the one-line row of cards (CardSwiper.tsx) that holds `card`
  * until the row shows it, as a person does to reach a card that the row has moved out of view.
  * The readers above leave each such row scrolled to its end.
+ *
+ * A row shows a card only where the row's swiper does not clip it and no arrow that it shows
+ * covers it, which can be inside the window: a card under the Previous arrow at the row's left
+ * edge is out of view. When the arrow that would bring the card in is disabled, the row can move
+ * no further, and the card is left where it is.
  */
 async function swipeCardIntoView(page: Page, card: Locator): Promise<void> {
     const row = page.locator("li[role='region']").filter({ has: card });
     for (let press = 0; press < 500; press++) {
         const side = await card.evaluate((el) => {
             const box = el.getBoundingClientRect();
-            if (box.left < 0) return "prev";
-            if (box.right > window.innerWidth) return "next";
+            let left = 0;
+            let right = window.innerWidth;
+            const swiper = el.closest(".swiper-container");
+            if (swiper) {
+                const area = swiper.getBoundingClientRect();
+                left = Math.max(left, area.left);
+                right = Math.min(right, area.right);
+                for (const arrow of Array.from(
+                    swiper.querySelectorAll(
+                        ":scope > .swiper-button-prev, :scope > .swiper-button-next"
+                    )
+                )) {
+                    if (
+                        getComputedStyle(arrow).visibility === "hidden" ||
+                        getComputedStyle(arrow).display === "none"
+                    )
+                        continue;
+                    const arrowBox = arrow.getBoundingClientRect();
+                    if (arrow.classList.contains("swiper-button-prev"))
+                        left = Math.max(left, arrowBox.right);
+                    else right = Math.min(right, arrowBox.left);
+                }
+            }
+            if (box.left < left) return "prev";
+            if (box.right > right) return "next";
             return "shown";
         });
         if (side === "shown") return;
-        const arrow = row.locator(`.swiper-button-${side}`).first();
+        const arrow = row
+            .locator(
+                `.swiper-button-${side}:not(.swiper-button-disabled):not(.swiper-button-lock)`
+            )
+            .first();
+        if ((await arrow.count()) === 0) return;
         await arrow.scrollIntoViewIfNeeded();
         await arrow.click();
     }
@@ -386,4 +426,119 @@ export async function openMoreCard(page: Page, heading: string): Promise<void> {
     await card.first().click();
     await page.waitForURL(target);
     await waitForCollectionShown(page);
+}
+
+/** One language of a book card's list of languages: its name as the card shows it, and the
+ * names (their tooltips) of the feature icons that follow it. */
+export interface BookCardLanguage {
+    name: string;
+    featureIcons: string[];
+}
+
+/** What one book card (BookCard.tsx) shows. */
+export interface BookCardInfo {
+    /** The book's id, from the card's link. */
+    bookId: string;
+    /** The title as the card shows it, with "..." where the card cut it short. */
+    title: string;
+    /** The address of the thumbnail that the card shows. */
+    thumbnail: string;
+    /** Whether the browser has loaded that thumbnail. */
+    thumbnailLoaded: boolean;
+    /** The languages as the card lists them, first to last. */
+    languages: BookCardLanguage[];
+}
+
+/** Every book card on the page, top to bottom, after scrolling each row and card into view. */
+export async function getBookCards(page: Page): Promise<BookCardInfo[]> {
+    await revealLazyContent(page);
+    return page
+        .getByRole("main")
+        .locator("a[href*='/book/']")
+        .evaluateAll((cards) =>
+            cards.map((card) => {
+                const image = card.querySelector(
+                    ":scope > img"
+                ) as HTMLImageElement | null;
+                // A book card holds its thumbnail, its level bar (a div), its title (a div), and
+                // then its languages and features (a div whose span holds each language's name as
+                // text, its feature icons as svg elements whose title attribute names the feature, and ", "
+                // between them).
+                const title = card.querySelector(":scope > img + div + div");
+                const list = title?.nextElementSibling?.querySelector("span");
+                const languages: {
+                    name: string;
+                    featureIcons: string[];
+                }[] = [];
+                let current:
+                    | { name: string; featureIcons: string[] }
+                    | undefined;
+                for (const node of Array.from(list?.childNodes ?? [])) {
+                    if (node.nodeType === Node.TEXT_NODE) {
+                        for (const [i, part] of (node.textContent ?? "")
+                            .split(",")
+                            .entries()) {
+                            if (i > 0) current = undefined;
+                            if (!part.trim()) continue;
+                            if (!current) {
+                                current = { name: "", featureIcons: [] };
+                                languages.push(current);
+                            }
+                            current.name += part.trim();
+                        }
+                    } else if (node.nodeName.toLowerCase() === "svg")
+                        current?.featureIcons.push(
+                            (
+                                (node as Element).getAttribute("title") ?? ""
+                            ).trim()
+                        );
+                    else if (node.textContent?.trim()) {
+                        // a language name that the card shows in bold
+                        current = {
+                            name: node.textContent.trim(),
+                            featureIcons: [],
+                        };
+                        languages.push(current);
+                    }
+                }
+                return {
+                    bookId:
+                        (card.getAttribute("href") ?? "").match(
+                            /\/book\/([^/?#]+)/
+                        )?.[1] ?? "",
+                    title: (title?.textContent ?? "").trim(),
+                    thumbnail: image?.currentSrc || image?.src || "",
+                    thumbnailLoaded:
+                        !!image && image.complete && image.naturalWidth > 0,
+                    languages,
+                };
+            })
+        );
+}
+
+/**
+ * Click the card of the book whose id is `bookId`, as a person does to open the book. Returns when
+ * the book's page shows the book's title. Fails naming the books whose cards the page shows when
+ * none is that book's.
+ */
+export async function openBookCard(page: Page, bookId: string): Promise<void> {
+    await revealLazyContent(page);
+    const card = page
+        .getByRole("main")
+        .locator(`a[href*='/book/${bookId}']`)
+        .first();
+    if ((await card.count()) === 0) {
+        const cards = await getBookCards(page);
+        throw new Error(
+            `The page has no card of the book ${bookId}. Its book cards: ${
+                cards.map((c) => `"${c.title}" (${c.bookId})`).join(", ") ||
+                "none"
+            }`
+        );
+    }
+    await card.scrollIntoViewIfNeeded();
+    await card.click();
+    await page.waitForURL(new RegExp(`/book/${bookId}([?#]|$)`));
+    // A book's page names the book in its h1 once it has the book's record.
+    await expect(page.getByRole("main").locator("h1").first()).toBeVisible();
 }
