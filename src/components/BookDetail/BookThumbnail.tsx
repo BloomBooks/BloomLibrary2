@@ -14,6 +14,7 @@ export const BookThumbnail: React.FunctionComponent<{
 
     return (
         <img
+            data-testid="book-thumbnail"
             // Don't provide an alt unless the src is missing.  See BL-8963.
             alt={
                 thumbnailUrl

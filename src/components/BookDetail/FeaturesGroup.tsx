@@ -21,7 +21,7 @@ export const FeaturesGroup: React.FunctionComponent<{
         props.book.features.filter((f) => f.indexOf(":") < 0)
     );
     return (
-        <div css={css``}>
+        <div data-testid="book-features" css={css``}>
             <div
                 css={css`
                     /* display: inline-block;
