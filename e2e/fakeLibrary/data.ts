@@ -329,17 +329,61 @@ export function fakeCollection(options: FakeCollectionOptions): ContentfulItem {
     });
 }
 
+/** A picture of the fake Contentful space, as a banner links it: its description, as Contentful
+ * editors write it, holds the alternative text, then "Credits:" and the credits. */
+export interface FakePictureOptions {
+    /** The picture's file name, which ends its address. */
+    fileName: string;
+    altText?: string;
+    credits?: string;
+}
+
+/** The host and folder of every fake picture's address; the fake answers each with a placeholder. */
+export const kFakeContentfulImagesFolder = "//images.ctfassets.net/fake-space/";
+
+// Every picture that a banner links to, by its id, so that the space holds it.
+const everyAsset = new Map<string, ContentfulItem>();
+
+function fakePicture(options: FakePictureOptions): ContentfulLink {
+    const id = newObjectId("A");
+    const description = [
+        options.altText ?? "",
+        options.credits ? `Credits: ${options.credits}` : "",
+    ]
+        .filter((part) => part)
+        .join(" ");
+    const asset = contentfulItem(id, "Asset", undefined, {
+        title: options.fileName,
+        ...(description ? { description } : {}),
+        file: {
+            url: `${kFakeContentfulImagesFolder}${id}/fake/${options.fileName}`,
+            fileName: options.fileName,
+            contentType: "image/png",
+            details: { size: 100, image: { width: 1, height: 1 } },
+        },
+    });
+    everyAsset.set(id, asset);
+    return link("Asset", id);
+}
+
 /** A banner: an entry of Contentful's `pageBanner` content type, which a collection names with
- * fakeCollection's `banner`. It shows its title and its description (markdown). */
+ * fakeCollection's `banner`. It shows its title, its description (markdown), its background
+ * picture with the picture's credits, and its logo. */
 export function fakeBanner(options: {
     title: string;
     description?: string;
+    backgroundImage?: FakePictureOptions;
+    logo?: FakePictureOptions;
 }): ContentfulItem {
     return contentfulEntry(newObjectId("P"), "pageBanner", {
         title: options.title,
         hideTitle: false,
         localization: "No",
         ...(options.description ? { description: options.description } : {}),
+        ...(options.backgroundImage
+            ? { backgroundImage: fakePicture(options.backgroundImage) }
+            : {}),
+        ...(options.logo ? { logo: fakePicture(options.logo) } : {}),
     });
 }
 
@@ -401,6 +445,15 @@ function contentfulEntry(
     contentType: string,
     fields: Record<string, unknown>
 ): ContentfulItem {
+    return contentfulItem(id, "Entry", contentType, fields);
+}
+
+function contentfulItem(
+    id: string,
+    type: "Entry" | "Asset",
+    contentType: string | undefined,
+    fields: Record<string, unknown>
+): ContentfulItem {
     return {
         metadata: { tags: [], concepts: [] },
         sys: {
@@ -408,7 +461,7 @@ function contentfulEntry(
                 sys: { type: "Link", linkType: "Space", id: "fake-space" },
             },
             id,
-            type: "Entry",
+            type,
             createdAt: "2025-01-01T00:00:00.000Z",
             updatedAt: "2025-01-01T00:00:00.000Z",
             environment: {
@@ -416,9 +469,17 @@ function contentfulEntry(
             },
             publishedVersion: 1,
             revision: 1,
-            contentType: {
-                sys: { type: "Link", linkType: "ContentType", id: contentType },
-            },
+            ...(contentType
+                ? {
+                      contentType: {
+                          sys: {
+                              type: "Link",
+                              linkType: "ContentType",
+                              id: contentType,
+                          },
+                      },
+                  }
+                : {}),
             locale: "en-US",
         },
         fields,
@@ -457,7 +518,7 @@ export function buildContentfulSpace(data: FakeLibraryData): ContentfulSpace {
             ...(data.collections ?? []),
             ...(data.embeddingSettings ?? []),
         ],
-        assets: [],
+        assets: [...everyAsset.values()],
     };
 }
 

@@ -35,6 +35,7 @@ import {
     FakeBook,
     FakeLibraryData,
     kBloomApiHost,
+    kFakeContentfulImagesFolder,
     kReadingStatsEndpoints,
     kReviewCommentsHost,
     ReadingStatsEndpoint,
@@ -254,7 +255,10 @@ async function answerContentful(route: Route, data: DeclaredData) {
 
 async function answerContentfulImage(route: Route) {
     const url = new URL(route.request().url());
-    if (!url.pathname.includes(kFooterImagePath))
+    if (
+        !url.pathname.includes(kFooterImagePath) &&
+        !`//${url.host}${url.pathname}`.startsWith(kFakeContentfulImagesFolder)
+    )
         throw new UnansweredRequest(
             `The fake Contentful has no asset at this address.`
         );
