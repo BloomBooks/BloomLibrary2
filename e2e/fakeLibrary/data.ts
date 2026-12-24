@@ -42,6 +42,10 @@ export type ReadingStatsEndpoint = typeof kReadingStatsEndpoints[number];
 /** The Bloom API, which the site asks for reading statistics (for dev's books too). */
 export const kBloomApiHost = "api.bloomlibrary.org";
 
+/** The server that bloom-player asks for the review comments on a dev book once READ tells it who
+ * is reading (getReviewApiUrl in src/connection/ApiConnection.ts). */
+export const kReviewCommentsHost = "mwatyhkxsprxgnkcbalq.supabase.co";
+
 /**
  * The reading statistics endpoint that a request to `url` asks, or undefined when `url` is not the
  * address of one.
