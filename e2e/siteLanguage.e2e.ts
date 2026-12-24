@@ -102,13 +102,16 @@ test.describe("in a browser whose language is French", () => {
         declareLibrary(fakeLibrary);
         await openCollectionPage(page, "reading-room");
 
-        expect(await readNames(page)).toEqual({
-            tabs: ["Lire", "Ressources", "About"],
-            heading: "Salle de lecture",
-            breadcrumbs: ["Home", "Salle de lecture"],
-            rows: ["Nouveautés", "Featured"],
-            cards: ["Santé", "Math"],
-        });
+        // Each row and card of collections fills in as its own query comes back.
+        await expect
+            .poll(() => readNames(page))
+            .toEqual({
+                tabs: ["Lire", "Ressources", "About"],
+                heading: "Salle de lecture",
+                breadcrumbs: ["Home", "Salle de lecture"],
+                rows: ["Nouveautés", "Featured"],
+                cards: ["Santé", "Math"],
+            });
     });
 });
 
@@ -124,13 +127,16 @@ test.describe(
             declareLibrary(fakeLibrary);
             await openCollectionPage(page, "reading-room");
 
-            expect(await readNames(page)).toEqual({
-                tabs: ["Read", "Resources", "About"],
-                heading: "Reading Room",
-                breadcrumbs: ["Home", "Reading Room"],
-                rows: ["New Arrivals", "Featured"],
-                cards: ["Health", "Math"],
-            });
+            // Each row and card of collections fills in as its own query comes back.
+            await expect
+                .poll(() => readNames(page))
+                .toEqual({
+                    tabs: ["Read", "Resources", "About"],
+                    heading: "Reading Room",
+                    breadcrumbs: ["Home", "Reading Room"],
+                    rows: ["New Arrivals", "Featured"],
+                    cards: ["Health", "Math"],
+                });
         });
     }
 );
