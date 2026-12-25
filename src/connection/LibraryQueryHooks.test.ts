@@ -67,11 +67,7 @@ async function loginUser(username: string, password: string) {
             headers,
             params: { username, password },
         });
-        return [
-            result.data.objectId,
-            result.data.sessionToken,
-            result.data.createdAt,
-        ];
+        return [result.data.objectId, result.data.sessionToken];
     } catch (error) {
         return undefined;
     }
@@ -92,10 +88,10 @@ async function deleteUser(id: string, sessionToken: string) {
 }
 
 // This run's own user, so that no other run deletes the uploader of this run's books.
-const testUserName = `Fred_XYZ_${runId}@example.com`;
-// Copies of these tests that predate run ids (still on older branches) share this one user, and
-// give each book its title as its bookInstanceId.
-const sharedTestUserName = "Fred_XYZ@example.com";
+// Copies of these tests that predate run ids (still on older branches) share the one user
+// "Fred_XYZ@example.com".
+const testUserNamePrefix = "Fred_XYZ";
+const testUserName = `${testUserNamePrefix}_${runId}@example.com`;
 const testUserPassword = "nonsense";
 
 async function deleteBooksWhere(where: object) {
@@ -105,31 +101,65 @@ async function deleteBooksWhere(where: object) {
     });
     await Promise.all(
         books.data.results.map((book: { objectId: string }) =>
-            deleteBook(book.objectId)
+            ignoreIfAlreadyDeleted(deleteBook(book.objectId))
         )
     );
+}
+
+// Two runs that start together can both find the same leftovers, and only the first one's
+// delete succeeds. Parse answers the other with error 101 (object not found) for a book, and
+// for a user with 209 (invalid session token), since his sessions went with him.
+async function ignoreIfAlreadyDeleted(deletion: Promise<unknown>) {
+    try {
+        await deletion;
+    } catch (error) {
+        const code = (error as any)?.response?.data?.code;
+        if (code !== 101 && code !== 209) {
+            throw error;
+        }
+    }
 }
 
 // Deletes what runs that stopped before their afterAll left behind. It leaves alone everything
 // newer than staleAfterMs, which may belong to a run that is still going.
 async function cleanupLeftovers() {
-    const staleBefore = Date.now() - staleAfterMs;
-    await deleteBooksWhere({
-        $or: [
-            { bookInstanceId: { $regex: `^${testBookIdPrefix}` } },
-            { bookInstanceId: { $in: [title1, title2, title3] } },
-        ],
-        createdAt: {
-            $lt: { __type: "Date", iso: new Date(staleBefore).toISOString() },
+    const olderThanStale = {
+        __type: "Date",
+        iso: new Date(Date.now() - staleAfterMs).toISOString(),
+    };
+    await Promise.all([
+        deleteBooksWhere({
+            $or: [
+                { bookInstanceId: { $regex: `^${testBookIdPrefix}` } },
+                { bookInstanceId: { $in: [title1, title2, title3] } },
+            ],
+            createdAt: { $lt: olderThanStale },
+        }),
+        deleteTestUsersCreatedBefore(olderThanStale),
+    ]);
+}
+
+async function deleteTestUsersCreatedBefore(date: object) {
+    const users = await axios.get(`${unitTestBaseUrl}users`, {
+        headers,
+        params: {
+            where: {
+                username: { $regex: `^${testUserNamePrefix}` },
+                createdAt: { $lt: date },
+            },
+            keys: "username",
+            limit: 1000,
         },
     });
-    const shared = await loginUser(sharedTestUserName, testUserPassword);
-    if (shared) {
-        const [sharedId, sessionToken, createdAt] = shared;
-        if (Date.parse(createdAt) < staleBefore) {
-            await deleteUser(sharedId, sessionToken);
-        }
-    }
+    await Promise.all(
+        users.data.results.map(async (user: { username: string }) => {
+            const login = await loginUser(user.username, testUserPassword);
+            if (login) {
+                const [id, sessionToken] = login;
+                await ignoreIfAlreadyDeleted(deleteUser(id, sessionToken));
+            }
+        })
+    );
 }
 
 let fredData: string[] | undefined;
