@@ -1,5 +1,6 @@
 import { IFilter } from "../IFilter";
 import axios from "axios";
+import { randomUUID } from "node:crypto";
 import { constructParseBookQuery } from "./LibraryQueryHooks";
 
 // for unit test database.
@@ -11,20 +12,37 @@ const headers = {
 const unitTestBaseUrl =
     "https://bloom-parse-server-unittest.azurewebsites.net/parse/";
 
+// The unit-test Parse server is shared: the nightly, the checks of every pull request and every
+// developer run these tests against it, sometimes at the same time. So each run makes its own
+// user and its own books, starts the bookInstanceId of each of its books with the run's id, and
+// searches only among its own books. A book that another run made, or left behind because it
+// stopped before its afterAll, is then never counted.
+const testBookIdPrefix = "LibraryQueryHooksTest-";
+const runId = randomUUID();
+const runBookIdPrefix = `${testBookIdPrefix}${runId}-`;
+const thisRunsBooks = { bookInstanceId: { $regex: `^${runBookIdPrefix}` } };
+// A run takes a minute or two, so anything of these tests that is older than this was left
+// behind by a run that ended without cleaning up.
+const staleAfterMs = 60 * 60 * 1000;
+
 async function getBook(filter: IFilter) {
+    const params: any = constructParseBookQuery(
+        { keys: "title", count: 5 },
+        filter,
+        ["region:Pacific", "topic:Math", "bookshelf:Enabling writers workshops"]
+    );
+    // Only this run's books.
+    Object.assign(params.where, thisRunsBooks);
     return axios.get(`${unitTestBaseUrl}classes/books`, {
         headers,
-        params: constructParseBookQuery({ keys: "title", count: 5 }, filter, [
-            "region:Pacific",
-            "topic:Math",
-            "bookshelf:Enabling writers workshops",
-        ]),
+        params,
     });
 }
+let booksMade = 0;
 async function createBook(book: any) {
     // We have a rule on the server which says all books must have a title, bookInstanceId, and uploader
     book.title = book.title || "test title";
-    book.bookInstanceId = book.bookInstanceId || book.title;
+    book.bookInstanceId = `${runBookIdPrefix}${++booksMade}`;
 
     const result = await axios.post(`${unitTestBaseUrl}classes/books`, book, {
         headers,
@@ -49,7 +67,11 @@ async function loginUser(username: string, password: string) {
             headers,
             params: { username, password },
         });
-        return [result.data.objectId, result.data.sessionToken];
+        return [
+            result.data.objectId,
+            result.data.sessionToken,
+            result.data.createdAt,
+        ];
     } catch (error) {
         return undefined;
     }
@@ -69,46 +91,56 @@ async function deleteUser(id: string, sessionToken: string) {
     });
 }
 
-const testUserName = "Fred_XYZ@example.com";
+// This run's own user, so that no other run deletes the uploader of this run's books.
+const testUserName = `Fred_XYZ_${runId}@example.com`;
+// Copies of these tests that predate run ids (still on older branches) share this one user, and
+// give each book its title as its bookInstanceId.
+const sharedTestUserName = "Fred_XYZ@example.com";
 const testUserPassword = "nonsense";
 
-async function getFred(createIfMissing = true) {
-    let result = await loginUser(testUserName, testUserPassword);
-    if (!result) {
-        if (createIfMissing) {
-            result = await createUser(testUserName, testUserPassword);
-            if (!result) {
-                throw new Error("failed to create test user");
-            }
-        } else {
-            return undefined;
-        }
-    }
-    return result;
-}
-
-async function cleanup() {
-    const fredData = await getFred(false);
-    if (!fredData) {
-        return;
-    }
-    const [fredId, sessionToken] = fredData;
+async function deleteBooksWhere(where: object) {
     const books = await axios.get(`${unitTestBaseUrl}classes/books`, {
         headers,
-        params: {
-            where: {
-                uploader: {
-                    __type: "Pointer",
-                    className: "_User",
-                    objectId: fredId,
-                },
-            },
+        params: { where, keys: "objectId", limit: 1000 },
+    });
+    await Promise.all(
+        books.data.results.map((book: { objectId: string }) =>
+            deleteBook(book.objectId)
+        )
+    );
+}
+
+// Deletes what runs that stopped before their afterAll left behind. It leaves alone everything
+// newer than staleAfterMs, which may belong to a run that is still going.
+async function cleanupLeftovers() {
+    const staleBefore = Date.now() - staleAfterMs;
+    await deleteBooksWhere({
+        $or: [
+            { bookInstanceId: { $regex: `^${testBookIdPrefix}` } },
+            { bookInstanceId: { $in: [title1, title2, title3] } },
+        ],
+        createdAt: {
+            $lt: { __type: "Date", iso: new Date(staleBefore).toISOString() },
         },
     });
-    for (const book of books.data.results) {
-        await deleteBook(book.objectId);
+    const shared = await loginUser(sharedTestUserName, testUserPassword);
+    if (shared) {
+        const [sharedId, sessionToken, createdAt] = shared;
+        if (Date.parse(createdAt) < staleBefore) {
+            await deleteUser(sharedId, sessionToken);
+        }
     }
-    await deleteUser(fredId, sessionToken);
+}
+
+let fredData: string[] | undefined;
+
+// Deletes this run's books and user.
+async function cleanup() {
+    await deleteBooksWhere(thisRunsBooks);
+    if (fredData) {
+        const [fredId, sessionToken] = fredData;
+        await deleteUser(fredId, sessionToken);
+    }
 }
 
 const title1 = "Bloom library 2 test about 1 anunlikelykeyword title";
@@ -117,11 +149,10 @@ const title2 =
 const title3 = "Another book with anunlikelykeyword";
 
 beforeAll(async () => {
-    // In case of anything left over from a previous failed run
     try {
-        await cleanup();
-        const fredData = await getFred();
-        const [fredId] = fredData!;
+        await cleanupLeftovers();
+        fredData = await createUser(testUserName, testUserPassword);
+        const [fredId] = fredData;
         await createBook({
             title: title1,
             search: title1,
@@ -191,7 +222,10 @@ it("retrieves a parse book using full-text search", async () => {
 });
 
 it("retrieves a parse book using case-insensitive RE on uploader", async () => {
-    const result = await getBook({ search: "uploader:fred_xyz@example" });
+    const result = await getBook({
+        // Lower case, to check that the match ignores case.
+        search: `uploader:${testUserName.toLowerCase()}`,
+    });
     expect(result.data.results.length).toBe(3);
     const titles = result.data.results.map((x: { title: string }) => x.title);
     expect(titles).toEqual(expect.arrayContaining([title1, title2, title3]));
