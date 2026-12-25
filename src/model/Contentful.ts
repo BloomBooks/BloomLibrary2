@@ -61,6 +61,7 @@ export function convertContentfulCollectionToICollection(
         urlForBloomSourceBundle: item.fields.urlForBloomSourceBundle,
         urlForAlphaTiles: item.fields.urlForAlphaTiles,
         filter: item.fields.filter,
+        languagesWithoutGroups: item.fields.languagesWithoutGroups,
         statisticsQuerySpec: item.fields.statisticsQuerySpec,
         iconForCardAndDefaultBanner: icon,
         sponsorshipImage: sponsorshipImage,
