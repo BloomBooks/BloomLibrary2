@@ -40,6 +40,12 @@ jobs:
             - name: Start Supabase (db, rest, api, auth only)
               run: supabase start
 
+            # The fake library writes each test's books with this stack's own service-role key.
+            - name: Give the tests the local service-role key
+              run: |
+                  supabase status -o env | cut -d= -f1
+                  supabase status -o env | tr -d '"' | grep -E '^SERVICE_ROLE_KEY=' | sed 's/^SERVICE_ROLE_KEY/SUPABASE_SERVICE_ROLE_KEY/' >> "$GITHUB_ENV"
+
             - name: Load the branch's schema
               env:
                   DB_URL: postgresql://postgres:postgres@127.0.0.1:44322/postgres
