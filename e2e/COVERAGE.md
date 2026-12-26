@@ -153,7 +153,7 @@ is small enough for one worker to test in one pull request.
 | "Sign In / Sign Up" in the user menu signs a person in with their email and password, and the menu then shows their avatar. | tested | `signInAndOut.e2e.ts`: on dev, the menu offers only Sign In before; after signing in the header shows the avatar and the menu the user's email, My Books and Log Out, and the user is still signed in after the page is loaded again; unit: `connection/ParseServerConnection.test.ts` (signing in again, two at once) | high | sign-in | `components/User/UserMenu.tsx`, `components/User/LoginDialog.tsx`, `connection/ParseServerConnection.ts`, `authentication/` |
 | Log Out signs the person out, and the page then shows what an anonymous person sees. | tested | `signInAndOut.e2e.ts`: on dev, Log Out on the user's own book's page takes away the permission notice, the menu offers only Sign In, and Report asks the person to sign in | medium | sign-in | `components/User/UserMenu.tsx`, `connection/ParseServerConnection.ts` |
 | My Books lists the signed-in user's own books, drafts included. | tested | `myBooks.e2e.ts`: on dev, My Books lists the user's book and their draft, not a book of the moderator account's, and every book that it lists has the user as its uploader; `myBooksPermission.e2e.ts` opens one from there | high | books | `model/Collections.tsx` (`my-books`) |
-| A moderator is recognised as one (by Parse's roles) and gets the moderators' controls. | tested | `signInAndOut.e2e.ts`: on dev, the moderator account's user menu has "Show Troubleshooting Stuff (staff only)" and the ordinary account's has not; `staffControls.e2e.ts`: only the moderator sees Staff Controls on a book's page | high | sign-in | `connection/ParseServerConnection.ts`, `connection/LoggedInUser.ts` |
+| A moderator is recognised as one (by Parse's roles) and gets the moderators' controls. | tested | `signInAndOut.e2e.ts`: on dev, the moderator account's user menu has "Show Troubleshooting Stuff (staff only)" and the ordinary account's has not; `staffControls.e2e.ts`: only the moderator sees Staff Controls on a book's page; `bulkEdit.e2e.ts` checks a made-up moderator and a made-up user who is not one on the fake library | high | sign-in | `connection/ParseServerConnection.ts`, `connection/LoggedInUser.ts` |
 | Signing in from Bloom (`/login-for-editor`) signs in and tells Bloom who signed in. | tested | `loginForEditor.e2e.ts`: on dev, the page asks the person to sign in, sends the Bloom on the port that it names the user's email, session token and id, says that they logged in, and its Close opens My Books; it says that the login failed when Bloom does not take it; with `mode=logout` it signs the person out and asks Bloom to come to the front (the test answers in Bloom's place) | high | sign-in | `components/User/LoginForEditor.tsx`, `editor.ts` |
 
 ## Book settings: owners and collection editors
@@ -221,7 +221,10 @@ the backend as much as the pages above, so the rows say what is checked.
 | The grid's Level column shows each book's level, and its Level filter shows the books at one level. | tested | `gridLevel.e2e.ts` | medium | books | `components/Grid/*` |
 | The grid's address keeps its columns, sorting, widths and filters. | tested | unit: `components/Grid/gridUrlConfig.test.ts`, `components/Grid/useGridConfigInUrl.test.tsx` | medium | page | `components/Grid/*` |
 | A collection's statistics page asks for each set of reading statistics once, and shows each screen from them. | tested | `statsRequests.e2e.ts` (fake library); unit: `connection/StatsResponseCache.test.ts` | medium | functions | `components/statistics/*` |
-| Bulk edit changes every book that its filter finds. | none | | high | books | `components/BulkEdit/*` |
+| Bulk Edit's Publisher, Original Publisher, Notes, Request Harvest, Hide Books (and un-hide) and Rebrand (and its removal) set their field in every book that the grid's filter finds, and in no other book, and leave the book's other fields as they were. | tested | `bulkEdit.e2e.ts` (fake library): "Bulk Edit sets a field of every book that the filter finds", one test for each operation, checks every saved field of the books found and of a book left out | high | books | `components/BulkEdit/BulkChangeFunctions.ts` (`ChangeColumnValueForAllBooksInFilter`), the panels in `components/BulkEdit/` |
+| Bulk Edit's Tags and Features add a tag or a feature only to the found books that lack it, and remove one that starts with "-" only from the books that have it; a tag without a prefix becomes `tag:`. | tested | `bulkEdit.e2e.ts` (fake library): "Bulk Edit adds or removes a tag or a feature only where it changes the book" checks which books are written and what each has after | high | books | `components/BulkEdit/BulkChangeFunctions.ts` (`AddTagAllBooksInFilter`, `AddFeatureToAllBooksInFilter`) |
+| Bulk Edit offers its operations only to a moderator: someone who is not signed in is told to sign in, and a signed-in user who is not a moderator gets a notice in place of the panel. | tested | `bulkEdit.e2e.ts` (fake library, with a made-up user) | high | sign-in | `components/BulkEdit/BulkEditPage.tsx`, `components/BulkEdit/BulkEditPanel.tsx` |
+| Bulk Edit's button stays disabled, with "Filter the target set down first.", until the grid is filtered down from every book. | tested | `bulkEdit.e2e.ts` (fake library) | high | page | `components/BulkEdit/BulkEditPanel.tsx` (`notFilteredYet`) |
 
 ## Rows where a test may not be worth it
 
@@ -236,8 +239,10 @@ the backend as much as the pages above, so the rows say what is checked.
 
 ## Tests that would not run against Supabase as they are
 
-- **The fake library** (`byLanguageGroups.e2e.ts`, `statsRequests.e2e.ts`, `bookPageButtons.e2e.ts`, `languageTopicLevelFeaturePages.e2e.ts`) answers Parse's REST
-  requests (`/parse/classes/books`, `language`, `tag`, `functions/...`). Against Supabase the site
+- **The fake library** (`byLanguageGroups.e2e.ts`, `statsRequests.e2e.ts`, `bookPageButtons.e2e.ts`, `languageTopicLevelFeaturePages.e2e.ts`,
+  `bulkEdit.e2e.ts`, `fakeLibraryWrites.e2e.ts`) answers Parse's REST requests (`/parse/classes/books`, `language`,
+  `tag`, `functions/...`), and a made-up user's sign-in through Firebase and Parse's `bloomLink`,
+  `users` and `roles`; a change of a book is a Parse PUT of `/parse/classes/books/<id>`. Against Supabase the site
   sends PostgREST requests and RPCs to Supabase instead, which the fake does not know, so it fails
   the test on the first one. The statistics endpoints are api.bloomlibrary.org's; they keep
   working while the functions move only if the addresses and the request's shape stay the same,

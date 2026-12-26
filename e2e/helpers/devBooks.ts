@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DataSource } from "../../src/connection/DataSource";
 import { createParseConnection } from "../../src/connection/ParseConnectionConfig";
-import { kDevSiteBaseUrl } from "../devSite";
+import { kDevSiteBaseUrl, kFirebaseApiKey } from "../devSite";
 import {
     getTestAccountPassword,
     TestAccount,
@@ -136,9 +136,6 @@ class ParseError extends Error {
         super(message);
     }
 }
-
-// The key of the site's Firebase project, as src/authentication/firebase/firebase.ts has it.
-const kFirebaseApiKey = "AIzaSyACJ7fi7_Rg_bFgTIacZef6OQckr6QKoTY";
 
 /**
  * Sign in to dev's parse server as a test account (`tester` by default), the way the site does after FirebaseUI's

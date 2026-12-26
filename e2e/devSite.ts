@@ -17,3 +17,6 @@ export const kDevSiteBaseUrl = `http://dev.localhost:${kDevSitePort}`;
 export function parseServerHost(source: DataSource): string {
     return new URL(createParseConnection(source).url).hostname;
 }
+
+/** The key of the site's Firebase project, as src/authentication/firebase/firebase.ts has it. */
+export const kFirebaseApiKey = "AIzaSyACJ7fi7_Rg_bFgTIacZef6OQckr6QKoTY";
