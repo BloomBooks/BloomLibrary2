@@ -270,15 +270,32 @@ export async function loadIntoSupabase(db: ParseDatabase): Promise<void> {
     );
     const books = db.books ?? [];
     await insert("books", books.map(bookRow));
-    await insert(
-        "book_languages",
-        books.flatMap((book) =>
-            ((book.langPointers as ParseRecord[]) ?? []).map((p) => ({
-                book_id: book.objectId,
-                language_id: p.objectId,
-            }))
-        )
-    );
+    try {
+        await insert(
+            "book_languages",
+            books.flatMap((book) =>
+                ((book.langPointers as ParseRecord[]) ?? []).map((p) => ({
+                    book_id: book.objectId,
+                    language_id: p.objectId,
+                }))
+            )
+        );
+    } catch (error) {
+        const held = await fetch(
+            `${kSupabaseUrl}/rest/v1/languages?select=id,iso_code`,
+            {
+                headers: {
+                    apikey: kServiceRoleKey,
+                    Authorization: `Bearer ${kServiceRoleKey}`,
+                },
+            }
+        ).then((r) => r.text());
+        throw new Error(
+            `${error}\n    The fake sent these languages: ${JSON.stringify(
+                (db.language ?? []).map((l) => [l.objectId, l.isoCode])
+            )}\n    The languages table holds: ${held.slice(0, 600)}`
+        );
+    }
     await insert(
         "related_books",
         (db.relatedBooks ?? []).map((group) => ({
