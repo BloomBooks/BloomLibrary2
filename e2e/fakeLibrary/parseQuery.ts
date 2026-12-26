@@ -80,11 +80,6 @@ export function runParseQuery(
         .split(",")
         .map((s) => s.trim())
         .filter((s) => s);
-    for (const path of includes)
-        if (path.includes("."))
-            throw new ParseQueryError(
-                `The fake Parse server does not support a nested include ("${path}").`
-            );
     const keys = params.keys
         ? params.keys.split(",").map((s) => s.trim())
         : undefined;
@@ -104,7 +99,12 @@ function isTrue(value: unknown): boolean {
     return value === true || value === 1 || value === "1" || value === "true";
 }
 
-/** The record as the query returns it: only `keys` (when given), with `includes` expanded. */
+/**
+ * The record as the query returns it: only `keys` (when given), with `includes` expanded. An
+ * include is a field, or a path of fields ("books.title"), each of which Parse expands in the
+ * records that the one before it brought. As the real server does, a path brings the whole record
+ * of each field on it, not only the field that it ends with.
+ */
 function shapeRecord(
     db: ParseDatabase,
     record: ParseRecord,
@@ -119,20 +119,42 @@ function shapeRecord(
             !kAlwaysReturnedFields.includes(field)
         )
             continue;
-        result[field] = includes.includes(field)
-            ? expandPointers(db, value)
-            : value;
+        const nested = includesWithin(includes, field);
+        result[field] = nested ? expandPointers(db, value, nested) : value;
     }
     return result;
 }
 
-function expandPointers(db: ParseDatabase, value: unknown): unknown {
-    if (Array.isArray(value)) return value.map((v) => expandPointers(db, v));
+/** The include paths that go on from `field`, when one of `includes` names it; else undefined. */
+function includesWithin(
+    includes: string[],
+    field: string
+): string[] | undefined {
+    const onField = includes.filter(
+        (path) => path === field || path.startsWith(field + ".")
+    );
+    if (onField.length === 0) return undefined;
+    return onField
+        .map((path) => path.slice(field.length + 1))
+        .filter((rest) => rest);
+}
+
+function expandPointers(
+    db: ParseDatabase,
+    value: unknown,
+    nested: string[]
+): unknown {
+    if (Array.isArray(value))
+        return value.map((v) => expandPointers(db, v, nested));
     if (!isPointer(value)) return value;
     const target = resolvePointer(db, value);
     // Parse leaves a pointer whose record is gone as a pointer.
     return target
-        ? { ...target, __type: "Object", className: value.className }
+        ? {
+              ...shapeRecord(db, target, undefined, nested),
+              __type: "Object",
+              className: value.className,
+          }
         : value;
 }
 

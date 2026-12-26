@@ -209,6 +209,11 @@ export const DownloadsGroup: React.FunctionComponent<{
                                     arrow={true}
                                 >
                                     <IconButton
+                                        data-testid={
+                                            a.isSpacer
+                                                ? undefined
+                                                : `download-${a.type}`
+                                        }
                                         css={css`
                                             cursor: ${!enabled
                                                 ? "default"

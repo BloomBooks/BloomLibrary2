@@ -8,15 +8,19 @@
 //
 // Every request that leaves the local dev server is one of these:
 // - for Parse, Contentful, S3 or the Bloom API's reading statistics: answered from the declared
-//   data. A request that the fake does not
-//   know how to answer (a class, an endpoint, an operator, a file it has no answer for) is a
-//   problem;
+//   data. A request that the fake does not know how to answer (a class, an endpoint, an
+//   operator, a file it has no answer for) is a problem;
 // - for Firebase's sign-in service: answered for the made-up user that the test signed in, and a
 //   problem otherwise; for Gravatar: no picture, as Gravatar answers for an email that it does not
 //   know;
+// - for a book's review comments (bloom-player asks once READ tells it who is reading):
+//   answered with none;
 // - for analytics, error reporting or web fonts: blocked, since nothing a test checks comes from
 //   them;
 // - anything else: a problem, and blocked.
+// The site's own translation files (`/translations/...`), which come from the local dev server
+// itself, are answered from the translations that the test declared, so that a developer's own
+// translations from Crowdin do not reach a test.
 // The fixture fails the test with every problem's URL and reason, so that a page that starts to
 // depend on something new is noticed instead of becoming flaky.
 //
@@ -40,7 +44,9 @@ import {
     FakeLibraryData,
     FakeUser,
     kBloomApiHost,
+    kFakeContentfulImagesFolder,
     kReadingStatsEndpoints,
+    kReviewCommentsHost,
     ReadingStatsEndpoint,
     ReadingStatsRow,
     readingStatsEndpointOf,
@@ -135,6 +141,7 @@ function answererFor(hostname: string): Answerer | undefined {
     if (hostname === kBloomApiHost) return answerReadingStats;
     if (hostname === kFirebaseAuthHost) return answerFirebaseAuth;
     if (hostname === kGravatarHost) return answerGravatar;
+    if (hostname === kReviewCommentsHost) return answerReviewComments;
     return undefined;
 }
 
@@ -152,7 +159,14 @@ export async function installFakeLibrary(
 ): Promise<FakeLibrary> {
     const siteHost = new URL(siteOrigin).host;
     const state: FakeState = {
-        data: { books: [], collections: [], readingStats: {} },
+        data: {
+            books: [],
+            collections: [],
+            embeddingSettings: [],
+            readingStats: {},
+            relatedBooks: [],
+            siteTranslations: {},
+        },
         users: [],
         acceptsBookWrites: false,
         bookWrites: [],
@@ -209,6 +223,11 @@ export async function installFakeLibrary(
             );
         return book;
     };
+    await context.route(
+        (url) =>
+            url.host === siteHost && url.pathname.startsWith("/translations/"),
+        (route) => answerSiteTranslation(route, data)
+    );
 
     return {
         add: (more) => {
@@ -217,6 +236,15 @@ export async function installFakeLibrary(
                 ...(more.books ?? []).map((b) => structuredClone(b))
             );
             data.collections.push(...(more.collections ?? []));
+            data.embeddingSettings.push(...(more.embeddingSettings ?? []));
+            for (const [language, strings] of Object.entries(
+                more.siteTranslations ?? {}
+            ))
+                data.siteTranslations[language] = {
+                    ...data.siteTranslations[language],
+                    ...strings,
+                };
+            data.relatedBooks.push(...(more.relatedBooks ?? []));
             for (const [endpoint, rows] of Object.entries(
                 more.readingStats ?? {}
             ) as [ReadingStatsEndpoint, ReadingStatsRow[] | undefined][])
@@ -552,7 +580,10 @@ async function answerContentful(route: Route, state: FakeState) {
 
 async function answerContentfulImage(route: Route) {
     const url = new URL(route.request().url());
-    if (!url.pathname.includes(kFooterImagePath))
+    if (
+        !url.pathname.includes(kFooterImagePath) &&
+        !`//${url.host}${url.pathname}`.startsWith(kFakeContentfulImagesFolder)
+    )
         throw new UnansweredRequest(
             `The fake Contentful has no asset at this address.`
         );
@@ -583,7 +614,8 @@ async function answerS3(route: Route, state: FakeState) {
             `This is no fake book's file; the fake library answers only for books that the test declared.`
         );
     // The harvester's thumbnails/thumbnail-256.png, or the legacy thumbnail-256.png in the upload.
-    if (!/\/thumbnail-\d+\.png$/.test(new URL(request.url()).pathname))
+    // The upload folder's path writes its slashes as %2f.
+    if (!/(\/|%2f)thumbnail-\d+\.png$/i.test(new URL(request.url()).pathname))
         throw new UnansweredRequest(
             `The fake library has no answer yet for this file of "${book.title}"; it answers only for thumbnails.`
         );
@@ -608,5 +640,54 @@ async function answerReadingStats(route: Route, state: FakeState) {
         );
     await fulfillJson(route, {
         stats: state.data.readingStats[endpoint] ?? [],
+    });
+}
+
+/**
+ * A file of the site's translations into one language (`/translations/<language>/BloomLibrary.org/
+ * <file>`, GetLocalizations.ts), in Crowdin's format (Chrome JSON). The site merges the strings of
+ * every file, so each file of a language holds every string that the test declared for it. A
+ * language with no declared strings has no files: the fake answers 404, and the site keeps its
+ * text in English.
+ */
+async function answerSiteTranslation(route: Route, data: DeclaredData) {
+    const { pathname } = new URL(route.request().url());
+    const language = /^\/translations\/([^/]+)\/BloomLibrary\.org\/[^/]+$/.exec(
+        pathname
+    )?.[1];
+    const strings = language ? data.siteTranslations[language] : undefined;
+    if (!strings) return route.fulfill({ status: 404 });
+    await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify(
+            Object.fromEntries(
+                Object.entries(strings).map(([id, message]) => [
+                    id,
+                    { message },
+                ])
+            )
+        ),
+    });
+}
+
+/** bloom-player's question for a book's review comments (reviewApi.ts in bloom-player): answered
+ * with no comments, in the reviewComments function's format. The fake answers nothing that would
+ * write a comment. */
+async function answerReviewComments(route: Route) {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (
+        request.method() !== "GET" ||
+        !/^\/functions\/v1\/reviewComments\/[^/]+$/.test(pathname)
+    )
+        throw new UnansweredRequest(
+            "The fake review-comments server answers only a question for a book's comments (GET /functions/v1/reviewComments/<book>), and holds none."
+        );
+    await route.fulfill({
+        status: 200,
+        headers: corsHeaders(request),
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify({ threads: [] }),
     });
 }

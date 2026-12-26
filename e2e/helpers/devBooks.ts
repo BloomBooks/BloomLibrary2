@@ -36,6 +36,10 @@ const kDevUploadBucketUrl =
 /** The updateSource of the empty record that Bloom's uploads, and makeDevBook, create first. */
 const kCreatingUpdateSource = "BloomDesktop via API";
 
+/** The updateSource that the site writes when a person changes a book on its page
+ * (src/connection/LibraryUpdates.ts). */
+const kSiteUpdateSource = "libraryUserControl";
+
 /** A tag on that empty record, until it is filled in, that tells it from one of Bloom's own
  * uploads: BloomDesktop's end-to-end suite uploads books as the same test account. */
 const kHalfMadeTag = "bloomlibrary2-e2e:half-made";
@@ -92,6 +96,11 @@ export interface BookState {
     /** The book's tags, such as `bookshelf:<url key>`, which puts it on that bookshelf; none by
      * default. */
     tags?: string[];
+    /** Whether the book is a draft, which the site lists nowhere; not by default. */
+    draft?: boolean;
+    /** Whether the book is in circulation; it is by default. One out of circulation is listed
+     * nowhere, and dev's harvester leaves it alone too. */
+    inCirculation?: boolean;
 }
 
 function headers(sessionToken?: string): Record<string, string> {
@@ -242,7 +251,8 @@ async function fillInMadeBook(
             baseUrl,
             harvestState: state.harvestState ?? "Done",
             harvestLog: state.harvestLog ?? [],
-            inCirculation: true,
+            inCirculation: state.inCirculation ?? true,
+            draft: state.draft ?? false,
             // The harvester also takes a book in circulation that a harvester older than itself
             // harvested, or that no harvester did, whatever its harvestState. A version that no
             // harvester will reach keeps dev's harvester from replacing the state that the test
@@ -289,6 +299,15 @@ export async function deleteBooksLeftBehind(
             { updateSource: kMadeBookUpdateSource },
             // A run stopped between makeDevBook's two writes leaves the first one's record.
             { updateSource: kCreatingUpdateSource, tags: kHalfMadeTag },
+            // A test that changed the book through the site's own controls leaves the
+            // updateSource that the site writes, which a person's change writes too. Only a made
+            // book claims a harvester version that no harvester reaches, and the site never
+            // writes that field.
+            {
+                updateSource: kSiteUpdateSource,
+                harvesterMajorVersion: kHarvesterVersionNoneReaches,
+                title: { $regex: `^${kMadeBookTitlePrefix}` },
+            },
         ],
         createdAt: {
             $lt: {
@@ -338,6 +357,27 @@ const kFieldsThatDescribeFiles = [
 /** The usernames of the test accounts of this suite and of BloomDesktop's (e2e-…@example.org). */
 const kTestAccountUsername = /^e2e-[^@]*@example\.org$/i;
 
+/** What a test needs of the harvested book whose files it borrows, beyond its PDF. */
+export interface HarvestedBookWanted {
+    /** A space in the name of the book's folder, which its files are named after. */
+    spaceInName?: boolean;
+    /** Nobody hid the PDF, the harvester made the ePUB and a BloomPUB (a .bloompub, not an
+     * older .bloomd), and nobody hid either. */
+    everyDownload?: boolean;
+}
+
+/** Whether a format's entry in a record's `show` field offers it, as the site decides
+ * (src/model/ArtifactVisibilitySettings.ts): it exists, and nobody decided to hide it. */
+function isShown(entry: Record<string, unknown> | undefined): boolean {
+    return (
+        !!entry &&
+        entry.exists !== false &&
+        entry.user !== false &&
+        entry.librarian !== false &&
+        entry.harvester !== false
+    );
+}
+
 /**
  * Find a book on dev that the harvester processed, that has the PDF that Bloom uploads, and that
  * someone other than the suite's test accounts uploaded, so that a made book can borrow its files
@@ -345,7 +385,8 @@ const kTestAccountUsername = /^e2e-[^@]*@example\.org$/i;
  * matter, and changes as dev's books change.
  */
 export async function findHarvestedDevBookWithPdf(
-    session: ParseSession
+    session: ParseSession,
+    wanted: HarvestedBookWanted = {}
 ): Promise<HarvestedDevBook> {
     const where = {
         harvestState: "Done",
@@ -379,6 +420,17 @@ export async function findHarvestedDevBookWithPdf(
             // src/components/BookDetail/ArtifactHelper.ts).
             const folder = baseUrl.replace(/%2f$/i, "").split(/%2f/i).pop();
             if (!folder) continue;
+            // S3 writes a space in the folder's name as "+".
+            if (wanted.spaceInName && !folder.includes("+")) continue;
+            if (
+                wanted.everyDownload &&
+                !(
+                    ["pdf", "epub", "bloomReader"].every((format) =>
+                        isShown(book.show?.[format])
+                    ) && book.bloomPUBVersion >= 1
+                )
+            )
+                continue;
             const pdfUrl = `${baseUrl}${folder}.pdf`;
             const head = await fetch(pdfUrl, {
                 method: "HEAD",
@@ -398,4 +450,120 @@ export async function findHarvestedDevBookWithPdf(
                 kPageSize * kPages
             } most recently changed, so a made book has no files to borrow.`
     );
+}
+
+/** A book's record on dev as the search tests read it: the fields that a search's facets match,
+ * with its languages' and its uploader's records in place of the pointers to them. */
+export interface DevBookRecord {
+    objectId: string;
+    title: string;
+    tags?: string[];
+    features?: string[];
+    publisher?: string;
+    originalPublisher?: string;
+    copyright?: string;
+    license?: string;
+    country?: string;
+    brandingProjectName?: string;
+    langPointers?: { isoCode: string }[];
+    uploader?: { username?: string };
+}
+
+const kSearchedFields = [
+    "title",
+    "tags",
+    "features",
+    "publisher",
+    "originalPublisher",
+    "copyright",
+    "license",
+    "country",
+    "brandingProjectName",
+    "langPointers.isoCode",
+    "uploader.username",
+];
+
+function searchedFieldsQuery(where: unknown, limit: number): string {
+    return `classes/books?limit=${limit}&include=langPointers,uploader&keys=${kSearchedFields.join(
+        ","
+    )}&where=${encodeURIComponent(JSON.stringify(where))}`;
+}
+
+/** The tags of the levels that a person can set on a book. */
+export const kLevelTags = ["level:1", "level:2", "level:3", "level:4"];
+
+/** Whether the book is at `level` as the site's level filter sees it: its own level, or, when it
+ * has none, the computed one. */
+export function isDevBookAtLevel(book: DevBookRecord, level: string): boolean {
+    const tags = book.tags ?? [];
+    const own = tags.filter((t) => kLevelTags.includes(t));
+    return own.length
+        ? own.every((t) => t === `level:${level}`)
+        : tags.includes(`computedLevel:${level}`);
+}
+
+/**
+ * The records on dev of the books with these ids, with the fields that a search's facets match,
+ * read from the test's own process. A page that lists dev's books can list a book that another
+ * test run made and has deleted since, so a book that is no longer on dev is left out. Fails when
+ * none of them is on dev, since a test would then have nothing to check.
+ */
+export async function readDevBooks(ids: string[]): Promise<DevBookRecord[]> {
+    const books: DevBookRecord[] = [];
+    // A few at a time: dev's server answers 404 to a query whose address is much longer.
+    const kAtATime = 20;
+    for (let i = 0; i < ids.length; i += kAtATime) {
+        const some = ids.slice(i, i + kAtATime);
+        const found = await parseRequest(
+            "GET",
+            searchedFieldsQuery({ objectId: { $in: some } }, some.length)
+        );
+        books.push(...(found.results ?? []));
+    }
+    if (ids.length && !books.length)
+        throw new Error(
+            `dev has none of the books with the ids ${ids.join(", ")}`
+        );
+    return books;
+}
+
+/**
+ * The most recently changed books on dev that the site lists (in circulation, not drafts, with
+ * files), with the fields that a search's facets match, so that a test can take from them values
+ * that dev's books have.
+ */
+export async function sampleDevBooks(count: number): Promise<DevBookRecord[]> {
+    const where = {
+        inCirculation: true,
+        draft: false,
+        rebrand: false,
+        baseUrl: { $exists: true },
+    };
+    const found = await parseRequest(
+        "GET",
+        `${searchedFieldsQuery(where, count)}&order=-updatedAt`
+    );
+    return found.results ?? [];
+}
+
+/** What a book's record on dev says about its harvest, and whether it is in circulation. */
+export interface DevBookHarvest {
+    harvestState?: string;
+    harvesterMajorVersion?: number;
+    harvestStartedAt?: unknown;
+    inCirculation?: boolean;
+}
+
+/** The harvest fields of the record of a book on dev, read from the test's own process. */
+export async function readDevBookHarvest(id: string): Promise<DevBookHarvest> {
+    const found = await parseRequest(
+        "GET",
+        `classes/books?keys=harvestState,harvesterMajorVersion,harvestStartedAt,inCirculation&where=${encodeURIComponent(
+            JSON.stringify({ objectId: id })
+        )}`
+    );
+    const record = found.results?.[0];
+    if (!record) throw new Error(`dev has no book with the id ${id}`);
+    const { objectId, createdAt, updatedAt, ...fields } = record;
+    return fields;
 }

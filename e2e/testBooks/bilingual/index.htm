@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!--
+    A small harvested book in two languages, English (its first language) and French, for READ's
+    context language: two pages of text, each with an English and a French text box, as Bloom
+    writes a bilingual book whose collection shows one language at a time. bloom-player shows the
+    language that it is asked for (its `lang` parameter) by marking that language's boxes
+    bloom-visibility-code-on, and the stylesheet hides every other box, as Bloom's own does.
+-->
+<html>
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            name="Generator"
+            content="Bloom Version 6.6 (BloomLibrary2 end-to-end test book)"
+        />
+        <meta name="BloomFormatVersion" content="2.1" />
+        <meta name="bloom-digital-creator" content="harvester" />
+        <title>The Cat</title>
+        <style type="text/css">
+            /* What Bloom's stylesheets give these pages: a Device16x9Portrait page's size, and
+               no text box shown but those of the languages chosen. */
+            .bloom-page {
+                background-color: white;
+                width: 100mm;
+                height: 177.77mm;
+                position: relative;
+            }
+            .marginBox {
+                position: absolute;
+                top: 5mm;
+                left: 5mm;
+                right: 5mm;
+                bottom: 5mm;
+            }
+            .bloom-editable:not(.bloom-visibility-code-on) {
+                display: none !important;
+            }
+        </style>
+    </head>
+    <body data-l1="en" data-media="bloomReader">
+        <div id="bloomDataDiv">
+            <div data-book="bookTitle" lang="en"><p>The Cat</p></div>
+            <div data-book="bookTitle" lang="fr"><p>Le Chat</p></div>
+            <div data-book="contentLanguage1" lang="*">en</div>
+        </div>
+
+        <div
+            class="bloom-page numberedPage customPage Device16x9Portrait bloom-monolingual"
+            data-page=""
+            id="5b1f3a8e-7c2d-4e91-a0b6-3d8e2f1c0001"
+            data-page-number="1"
+            lang=""
+        >
+            <div class="marginBox">
+                <div
+                    class="bloom-translationGroup"
+                    data-default-languages="auto"
+                >
+                    <div
+                        class="bloom-editable normal-style bloom-content1 bloom-visibility-code-on"
+                        lang="en"
+                    >
+                        <p>The cat sleeps in the sun.</p>
+                    </div>
+                    <div class="bloom-editable normal-style" lang="fr">
+                        <p>Le chat dort au soleil.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div
+            class="bloom-page numberedPage customPage Device16x9Portrait bloom-monolingual"
+            data-page=""
+            id="5b1f3a8e-7c2d-4e91-a0b6-3d8e2f1c0002"
+            data-page-number="2"
+            lang=""
+        >
+            <div class="marginBox">
+                <div
+                    class="bloom-translationGroup"
+                    data-default-languages="auto"
+                >
+                    <div
+                        class="bloom-editable normal-style bloom-content1 bloom-visibility-code-on"
+                        lang="en"
+                    >
+                        <p>The cat wakes up.</p>
+                    </div>
+                    <div class="bloom-editable normal-style" lang="fr">
+                        <p>Le chat se réveille.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </body>
+</html>
