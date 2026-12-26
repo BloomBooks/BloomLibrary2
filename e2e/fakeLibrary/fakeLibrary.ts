@@ -42,6 +42,7 @@ import {
     readingStatsEndpointOf,
 } from "./data";
 import { ParseQueryError, ParseQueryParams, runParseQuery } from "./parseQuery";
+import { isSupabaseRun, kSupabaseUrl, loadIntoSupabase } from "./supabase";
 
 /** What the `fakeLibrary` fixture gives a test. */
 export interface FakeLibrary {
@@ -108,11 +109,38 @@ export async function installFakeLibrary(
     const recordProblem = (request: Request, reason: string) =>
         problems.push(`${request.method()} ${request.url()}\n    ${reason}`);
 
+    // On a Supabase run, the declared data is written into the local Supabase, and each request
+    // to it waits until everything declared so far is there.
+    const supabaseHost = isSupabaseRun() ? new URL(kSupabaseUrl).host : "";
+    let supabaseLoaded: Promise<void> = Promise.resolve();
+    const loadSupabase = () => {
+        if (!supabaseHost) return;
+        supabaseLoaded = supabaseLoaded.then(() =>
+            loadIntoSupabase(buildParseDatabase(data)).catch((error) => {
+                problems.push(
+                    `Writing the declared data into the local Supabase failed:\n    ${error}`
+                );
+            })
+        );
+    };
+    loadSupabase();
+
     await context.route(
         (url) => url.host !== siteHost,
         async (route) => {
             const request = route.request();
             const hostname = new URL(request.url()).hostname;
+            if (supabaseHost && new URL(request.url()).host === supabaseHost) {
+                await supabaseLoaded;
+                return route.continue();
+            }
+            if (supabaseHost && hostname === kParseHost)
+                // Which requests a Supabase run still sends to Parse: the trial lists them.
+                console.log(
+                    `[supabase run] still asked Parse: ${request.method()} ${
+                        new URL(request.url()).pathname
+                    }`
+                );
             if (kBlockedHosts.some((h) => h.test(hostname)))
                 return route.abort("blockedbyclient");
             const answer = answererFor(hostname);
@@ -174,6 +202,7 @@ export async function installFakeLibrary(
                     ...(data.readingStats[endpoint] ?? []),
                     ...(rows ?? []),
                 ];
+            loadSupabase();
         },
     };
 }
