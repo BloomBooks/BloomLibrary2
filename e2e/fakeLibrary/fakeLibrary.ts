@@ -115,8 +115,15 @@ export async function installFakeLibrary(
     let supabaseLoaded: Promise<void> = Promise.resolve();
     const loadSupabase = () => {
         if (!supabaseHost) return;
+        // The records as they are now: a test may add more while this load is under way, and
+        // the next load writes those.
+        const db = buildParseDatabase({
+            ...data,
+            books: [...data.books],
+            relatedBooks: [...data.relatedBooks],
+        });
         supabaseLoaded = supabaseLoaded.then(() =>
-            loadIntoSupabase(buildParseDatabase(data)).catch((error) => {
+            loadIntoSupabase(db).catch((error) => {
                 problems.push(
                     `Writing the declared data into the local Supabase failed:\n    ${error}`
                 );
