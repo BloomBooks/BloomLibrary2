@@ -24,6 +24,7 @@ export const LeftMetadata: React.FunctionComponent<{
 
     return (
         <div
+            data-testid="book-metadata"
             css={css`
                 flex-grow: 1;
             `}
@@ -129,7 +130,7 @@ export const RightMetadata: React.FunctionComponent<{
     const l10n = useIntl();
 
     return (
-        <div css={css``}>
+        <div data-testid="book-metadata-more" css={css``}>
             <div>
                 <FormattedMessage
                     id="book.metadata.tags"

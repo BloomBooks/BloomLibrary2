@@ -10,6 +10,8 @@ import React, {
 import { useGetBookDetail } from "../connection/LibraryQueryHooks";
 import { Book } from "../model/Book";
 import { getUrlOfHtmlOfDigitalVersion } from "../model/BookUrlUtils";
+import { getBloomPlayerPath } from "../model/BloomPlayerChoice";
+import { getDataSource } from "../connection/DataSource";
 import { useHistory, useLocation } from "react-router-dom";
 import { useTrack } from "../analytics/Analytics";
 import { getBookAnalyticsInfo } from "../analytics/BookAnalyticsInfo";
@@ -26,6 +28,8 @@ import {
 import { useMediaQuery } from "@material-ui/core";
 import { OSFeaturesContext } from "./OSFeaturesContext";
 import { IReadBookPageProps } from "./ReadBookPageCodeSplit";
+import { unlockScreenOrientation } from "./screenOrientation";
+import { useReviewLogin } from "./useReviewLogin";
 
 // To make links in books able to open other books, we need to intercept requests from the Bloom Player iframe to our
 // /book/... URLs. To do that, we register a service worker that intercepts those requests
@@ -337,6 +341,8 @@ const ReadBookPage: React.FunctionComponent<IReadBookPageProps> = (props) => {
     }, [handleMessageFromBloomPlayer]);
 
     const { book, loading, error } = useGetBookDetail(id);
+    const playerIframe = useRef<HTMLIFrameElement>(null);
+    useReviewLogin(book, playerIframe);
     const bestTitle = book ? book.getBestTitle(contextLangTag) : "Play";
     useSetBrowserTabTitle(bestTitle);
 
@@ -352,9 +358,9 @@ const ReadBookPage: React.FunctionComponent<IReadBookPageProps> = (props) => {
           ) || "working"
         : "working"; // url=working shows a loading icon
 
-    // use the bloomplayer.htm we copy into our public/ folder, where CRA serves from
+    // use one of the copies of bloom-player that copyInBloomPlayer puts in our public/ folder
     // TODO: this isn't working with react-router, but I don't know how RR even gets run inside of this iframe
-    const bloomPlayerUrl = "/bloom-player/bloomplayer.htm";
+    const bloomPlayerUrl = getBloomPlayerPath(book?.tags, getDataSource());
 
     const langParam = contextLangTag ? `&lang=${contextLangTag}` : "";
 
@@ -463,6 +469,7 @@ const ReadBookPage: React.FunctionComponent<IReadBookPageProps> = (props) => {
         <React.Fragment>
             {url === "working" || !iframeInterceptionReady || (
                 <iframe
+                    ref={playerIframe}
                     title="bloom player"
                     css={css`
                         border: none;
@@ -482,7 +489,7 @@ const ReadBookPage: React.FunctionComponent<IReadBookPageProps> = (props) => {
 };
 
 function onPlayerUnloading() {
-    window.screen.orientation?.unlock();
+    unlockScreenOrientation();
     exitFullscreen();
     sendPlayerClosingAnalytics();
 }

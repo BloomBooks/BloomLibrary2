@@ -304,6 +304,7 @@ const BookDetailInternal: React.FunctionComponent<{
                         </div>
                         {props.book.draft && (
                             <DraftIcon
+                                data-testid="draft-stamp"
                                 css={css`
                                     width: 261px;
                                     height: 197px;

@@ -89,13 +89,12 @@ export const LocalizationProvider: React.FunctionComponent<{}> = (props) => {
         >
             {/* Getting the localizations happens asynchronously. We could show English while we're waiting. We could
             show whatever strings have come in translated, while we're waiting for other string files to arrive. Instead,
-            We decided to not show anything until we have all localizations, or decided to fall back to English. This
+            We decided to not show anything until every localization file has arrived or failed. This
             then allows us to make the simplifying assumption in  the rest of the UI code that we do not need to be
             able to re-render when/if the localization data arrives. We can still re-render if setUILang() is called.
             That assumption, in turn, solves the problem of getting localizations from functions which are not hooks.
 
-            This delay in rendering is also an optimization, because else we could be re-rendering for each l10n file
-            (currently there are 5). */}
+            This delay in rendering is also an optimization, because else we could be re-rendering for each l10n file. */}
             {waitingForLocalizations
                 ? "Loading translations..."
                 : props.children}

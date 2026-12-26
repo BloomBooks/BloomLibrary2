@@ -142,6 +142,7 @@ export const BookDetailHeaderGroup: React.FunctionComponent<{
                             {props.book.getBestTitle(props.contextLangTag)}
                             {props.book.edition ? (
                                 <div
+                                    data-testid="book-edition"
                                     css={css`
                                         font-size: 12pt;
                                         font-style: italic;
@@ -168,6 +169,7 @@ export const BookDetailHeaderGroup: React.FunctionComponent<{
                         {(props.book.languages &&
                             props.book.languages.length && (
                                 <ul
+                                    data-testid="book-languages"
                                     css={css`
                                         list-style: none;
                                         padding: 0;
@@ -224,6 +226,7 @@ export const BookDetailHeaderGroup: React.FunctionComponent<{
                     </div>
                 </div>
                 <div
+                    data-testid="book-summary"
                     css={css`
                         font-size: 14pt;
                         margin-bottom: 12px;

@@ -1,10 +1,13 @@
 import { css } from "@emotion/react";
 
 import React from "react";
-import { IStatsPageProps, kStatsPageGray } from "./StatsInterfaces";
+import { IStatsPageProps } from "./StatsInterfaces";
 import { StatsCard } from "./StatsCard";
 import { useProvideDataForExport } from "../../export/exportData";
-import { useGetOverviewStats } from "./useGetOverviewStats";
+import {
+    getEmptyOverviewStats,
+    useGetOverviewStats,
+} from "./useGetOverviewStats";
 import { FormattedMessage, useIntl } from "react-intl";
 import { BookCount } from "../BookCount";
 
@@ -24,21 +27,22 @@ export interface IItem {
 export const StatsOverviewScreen: React.FunctionComponent<IStatsPageProps> = (
     props
 ) => {
-    const stats = useGetOverviewStats(props);
+    const receivedStats = useGetOverviewStats(props);
 
     const i18n = useIntl();
 
-    props.setBackgroundColor(kStatsPageGray);
+    useProvideDataForExport(receivedStats ? [receivedStats] : undefined, props);
 
-    useProvideDataForExport(stats ? [stats] : undefined, props);
-    if (!stats) return <React.Fragment />;
+    // Until the stats arrive, the cards are rendered but hidden, so that the Books card's BookCount
+    // sends its query at the same time as the stats request instead of after it.
+    const stats = receivedStats ?? getEmptyOverviewStats();
 
     return (
         <div
             // The -10px margin is really ugly but needed to avoid a white bar that is usually imposed by the
             // parent on the left.
             css={css`
-                display: flex;
+                display: ${receivedStats ? "flex" : "none"};
                 margin-left: 0;
                 margin-right: 0;
 

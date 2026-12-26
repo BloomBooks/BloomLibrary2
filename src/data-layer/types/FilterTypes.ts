@@ -35,6 +35,10 @@ export interface IFilter {
 
     leveledReaderLevel?: number;
     bookInstanceId?: string;
+
+    // Restrict to books whose uploader is exactly this user (a Parse Pointer to _User,
+    // matched by objectId). See BL-16563.
+    uploaderObjectId?: string;
 }
 
 export { BooleanOptions, parseBooleanOptions } from "./CommonTypes";

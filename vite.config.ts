@@ -1,11 +1,24 @@
-import { defineConfig, Plugin } from "vite";
+import { defineConfig, loadEnv, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import legacy from "@vitejs/plugin-legacy";
 import svgr from "vite-plugin-svgr";
+import browserslistToEsbuild from "browserslist-to-esbuild";
 import { build as esbuild } from "esbuild";
 import fs from "fs";
 import path from "path";
+import { sentryRelease } from "./src/sentryRelease";
+import packageJson from "./package.json";
 
-export default defineConfig(() => {
+// The oldest browsers we support. "browserslist" in package.json is the one place they are set;
+// see "Browser support" in AGENTS.md for everything that must change with it.
+const supportedBrowsers = packageJson.browserslist;
+// The same browsers as esbuild targets, e.g. "chrome64", so that newer syntax (e.g. `?.`) is lowered.
+const esbuildTargets = browserslistToEsbuild(supportedBrowsers);
+
+export default defineConfig(({ mode }) => {
+    // The environment, and the .env files that Vite reads. For the developer server only: nothing
+    // from here goes into the built site.
+    const env = loadEnv(mode, process.cwd(), "");
     return {
         resolve: {
             alias: {
@@ -14,6 +27,14 @@ export default defineConfig(() => {
                     "src/data-layer/types/FilterTypes"
                 ),
             },
+        },
+        define: {
+            // Tags each Sentry event with the commit that was built, so an issue resolved "in the
+            // next release" stays resolved when an old build still open in a tab reports it again.
+            // GitHub Actions sets GITHUB_SHA; local builds have none and send no release.
+            __SENTRY_RELEASE__: JSON.stringify(
+                sentryRelease(process.env.GITHUB_SHA)
+            ),
         },
         server: {
             open: true,
@@ -26,6 +47,27 @@ export default defineConfig(() => {
                     secure: true,
                     rewrite: (path) => path.replace(/^\/api/, ""),
                 },
+                // The same, for when a page is opened with ?api=staging (see getApiChoice()).
+                "/staging-api": {
+                    target: "https://staging-api.bloomlibrary.org",
+                    changeOrigin: true,
+                    secure: true,
+                    rewrite: (path) => path.replace(/^\/staging-api/, ""),
+                },
+                // A local copy of the Bloom API's Supabase functions, for a developer who sets this
+                // variable; see "Review comments" in README.md.
+                ...(env.VITE_LOCAL_SUPABASE_FUNCTIONS && {
+                    "/local-supabase-functions": {
+                        target: env.VITE_LOCAL_SUPABASE_FUNCTIONS,
+                        changeOrigin: true,
+                        headers: {
+                            "x-bloom-worker-secret":
+                                env.BLOOM_WORKER_SECRET ?? "",
+                        },
+                        rewrite: (path) =>
+                            path.replace(/^\/local-supabase-functions/, ""),
+                    },
+                }),
                 "/s3": {
                     target: "https://s3.amazonaws.com",
                     changeOrigin: true,
@@ -39,6 +81,7 @@ export default defineConfig(() => {
             outDir: "build",
             // Before we used vite, assets went into "static", so we're keeping it that way to minimize CD changes.
             assetsDir: "static",
+            target: esbuildTargets,
         },
 
         plugins: [
@@ -50,6 +93,13 @@ export default defineConfig(() => {
                 include: "**/*.svg?react",
             }),
             react(),
+            // The core-js polyfills that supportedBrowsers need, in the modern chunks only: no
+            // legacy (nomodule) bundle. See "Browser support" in AGENTS.md.
+            legacy({
+                renderLegacyChunks: false,
+                modernTargets: supportedBrowsers,
+                modernPolyfills: true,
+            }),
         ],
     };
 });
@@ -104,7 +154,7 @@ async function bundleBookNavigationInterceptor(entryPoint: string) {
         bundle: true,
         format: "iife",
         platform: "browser",
-        target: "es2020",
+        target: esbuildTargets,
         write: false,
     });
 

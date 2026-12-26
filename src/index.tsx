@@ -9,6 +9,9 @@ import { createBrowserHistory } from "history";
 import { isEmbedded } from "./components/Embedding/EmbeddingHost";
 import { initializeFirebase } from "./authentication/firebase/firebase";
 import { isAppHosted } from "./components/appHosted/AppHostedUtils";
+import { axios as useHooksAxios } from "@use-hooks/axios";
+import axios from "axios";
+import { reportServerErrorsToSentry } from "./connection/ReportServerErrors";
 
 // Google Translate can often break react sites. See https://issues.chromium.org/issues/41407169.
 // We seem to be hitting this mostly (exclusively?) because of our use of react-truncate-markup.
@@ -56,12 +59,29 @@ try {
             dsn:
                 "https://f33c34679bd044ba93eebb6fdf2132e3@o1009031.ingest.sentry.io/5983533",
             environment: window.location.hostname,
+            release: __SENTRY_RELEASE__ || undefined,
             attachStacktrace: true,
+            // Browsers report these when a resize callback changes layout within one frame. The
+            // browser reports them after every callback has run, and nothing is thrown into our
+            // code. The skipped notifications arrive on the next paint and the layout settles:
+            // https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver#observation_errors
+            // https://drafts.csswg.org/resize-observer/#deliver-resize-error
+            // With no stack trace, each one would otherwise become its own Sentry issue.
+            ignoreErrors: [
+                "ResizeObserver loop completed with undelivered notifications",
+                "ResizeObserver loop limit exceeded",
+            ],
         });
     }
 } catch (error) {
     console.error(error);
 }
+
+// Report requests that the server fails (5xx), which the UI otherwise often hides (BL-17086).
+// useAxios() and most of our code use the axios copy inside @use-hooks/axios; the rest use the
+// axios package directly.
+reportServerErrorsToSentry(useHooksAxios);
+reportServerErrorsToSentry(axios);
 
 // supports authentication, including automatic login if a cookie supports it.
 // We don't ever allow things to behave as logged-in in embedded Bloom Library instances.
@@ -109,7 +129,20 @@ if (path) {
     history.replace(path);
 }
 
-ReactDOM.render(<App />, document.getElementById("root"));
+// react-intl's intl-messageformat calls `new Intl.Locale()`, which Chrome has only from 74 and
+// core-js does not polyfill; without it every message fails to format. So browsers that lack it
+// get a polyfill before rendering; others don't download it. Test only for Intl.Locale, not with
+// @formatjs's shouldPolyfill(): that also replaces the Intl.Locale of Chrome 74 to at least 80
+// over a private-use tag bug (V8 10682) that react-intl doesn't hit, and those browsers would wait
+// for a 100 KB download before showing anything.
+("Locale" in Intl
+    ? Promise.resolve()
+    : import("@formatjs/intl-locale/polyfill")
+)
+    .catch((error) => console.error(error)) // render anyway rather than leave a blank page
+    .then(() => {
+        ReactDOM.render(<App />, document.getElementById("root"));
+    });
 
 // If you want your app to work offline and load faster, you can change
 // unregister() to register() below. Note this comes with some pitfalls.

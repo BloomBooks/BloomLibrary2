@@ -1,0 +1,181 @@
+# Nightly run of every test suite of Bloom Library's master. (BL-17489)
+#
+# A health check, not a deploy: it runs the vitest unit tests, builds the site and runs it in the
+# oldest Chrome that it supports (pnpm test:old-chromium, scripts/old-chromium-smoke.mjs), and runs
+# the Playwright end-to-end suite (pnpm test:e2e) against dev.bloomlibrary.org's data. It deploys
+# nothing. The other workflows run these suites only when something else happens (a pull request, a
+# push to master), and the old-Chrome check runs in no other workflow, so a suite that starts failing
+# for a reason outside a pull request (data or services on dev.bloomlibrary.org, a new dependency
+# version, a flaky step) shows up here the next morning.
+#
+# Started each night by the Greenhouse Supervisor bot, with BloomDesktop's and bloom-player's
+# nightlies (`gh workflow run nightly.yml --repo BloomBooks/BloomLibrary2 --ref master -f
+# post_report=true`). There is no `schedule:` trigger: GitHub started scheduled runs of BloomBooks
+# workflows hours late. Anyone can also run it by hand with the Actions tab's "Run workflow" button.
+#
+# Every night is reported to Slack's #bloom-team-developers, pass or fail, in the same form as
+# BloomDesktop's and bloom-player's nightly reports (scripts/nightly-report.mjs composes it). The
+# Greenhouse finds that report by its link to the run, triages the run as
+# .claude/skills/nightly-triage/SKILL.md says, and posts what it found in the report's thread. So
+# this file keeps the name nightly.yml, and the report keeps its link to the run.
+#
+# A pull request that changes this workflow or the report script runs it too, without the report,
+# so that the change is seen to work before it reaches master.
+
+name: Nightly Build and Test
+
+on:
+    workflow_dispatch:
+        inputs:
+            post_report:
+                description: "Post report to Slack"
+                type: boolean
+                default: false
+    pull_request:
+        paths:
+            - .github/workflows/nightly.yml
+            - scripts/nightly-report.mjs
+
+# Don't stack nightlies: if a manual run overlaps the nightly one, let the first finish. A pull
+# request's runs have a group of their own, so they never hold up master's.
+concurrency:
+    group: nightly-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    nightly:
+        # A pull request from a fork gets no secrets, so the end-to-end tests that sign in could
+        # only fail.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        # 22.04, not e2e.yml's 24.04: Chrome 64, which the old-Chrome check runs, needs GConf
+        # (libgconf-2-4), which Ubuntu publishes for 22.04 and not for 24.04. Playwright 1.56
+        # installs its Chromium on 22.04 too.
+        runs-on: ubuntu-22.04
+        timeout-minutes: 60
+
+        permissions:
+            contents: read
+            # For the report's step timings, which come from the jobs API.
+            actions: read
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+            - name: Install Vite+ (manages Node.js and pnpm)
+              uses: voidzero-dev/setup-vp@2dec1e33f4ab2c6d5bce1b0c4607961bb1a3f7a1 # v1.12.0
+              with:
+                  version: 1.7.0
+                  node-version-file: .node-version
+                  cache: true
+
+            - name: Install dependencies
+              run: vp install --frozen-lockfile
+
+            # Each suite writes its results into nightly-results/, which is uploaded as the
+            # nightly-test-results artifact whatever happens: the triage reads which tests passed
+            # and failed there. Every suite runs even when one before it failed; only the old-Chrome
+            # check needs the build, and only the end-to-end tests need Playwright's browser.
+            - name: Run unit tests
+              id: unit_tests
+              if: ${{ !cancelled() }}
+              env:
+                  CI: true
+              run: vp exec vitest run --reporter=default --reporter=junit --outputFile.junit=nightly-results/vitest-junit.xml
+
+            # The site as master's deploy builds it, with bloom-player's latest alpha, so that the
+            # old-Chrome check and the end-to-end tests test the player that alpha.bloomlibrary.org
+            # ships. Unlike the deploy, no translations from Crowdin, which the build does not need.
+            - name: Build the site
+              id: build
+              if: ${{ !cancelled() }}
+              run: |
+                  vp run build:ci:alpha
+                  echo "Built with bloom-player $(node -p "require('./node_modules/bloom-player/package.json').version")"
+
+            # --with-deps also installs the system libraries that a Chromium needs, which the
+            # old Chromium of the old-Chrome check needs too, so this comes before that check.
+            - name: Install Playwright's Chromium
+              id: browsers
+              if: ${{ !cancelled() }}
+              run: vp run test:e2e:install-browser
+
+            # Chrome 64 also needs GConf (libgconf-2.so.4), which current Chromium no longer does.
+            # It is installed in the check's own step, so that a failed install fails the check.
+            # See runs-on above.
+            - name: Run the old-Chrome check
+              id: old_chromium
+              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+              run: |
+                  sudo apt-get install -y --no-install-recommends libgconf-2-4
+                  vp run test:old-chromium
+
+            # --retries 2: a test that passes only on a retry is flaky, and the JSON report is what
+            # shows it ("flaky"); JUnit records it as passed. The report names such tests.
+            - name: Run end-to-end tests
+              id: e2e_tests
+              if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+              env:
+                  CI: true
+                  BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD: ${{ secrets.BLOOM_E2E_TESTER_EMAIL_BLORG_PASSWORD }}
+                  BLOOM_E2E_MODERATOR_BLORG_PASSWORD: ${{ secrets.BLOOM_E2E_MODERATOR_BLORG_PASSWORD }}
+                  BLOOM_E2E_COLLECTION_EDITOR_BLORG_PASSWORD: ${{ secrets.BLOOM_E2E_COLLECTION_EDITOR_BLORG_PASSWORD }}
+                  PLAYWRIGHT_JUNIT_OUTPUT_FILE: nightly-results/e2e-junit.xml
+                  PLAYWRIGHT_JSON_OUTPUT_FILE: nightly-results/e2e-results.json
+                  PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+                  PLAYWRIGHT_HTML_OPEN: never
+              run: vp exec playwright test --retries 2 --reporter=list,junit,json,html
+
+            - name: Upload test results
+              id: results_upload
+              if: ${{ always() }}
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              with:
+                  name: nightly-test-results
+                  path: nightly-results/
+                  if-no-files-found: ignore
+                  retention-days: 14
+
+            # The HTML report, and the traces and screenshots of each failed attempt, for the
+            # triage's first look. Uploaded on a green night too, since a test that passed only on
+            # a retry gets a card and its failed attempt is what the card describes.
+            - name: Upload Playwright report
+              if: ${{ always() }}
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              with:
+                  name: playwright-report
+                  path: |
+                      playwright-report/
+                      test-results/
+                  if-no-files-found: ignore
+                  retention-days: 14
+
+            # The report is composed on every run, so that a pull request's run shows it in its
+            # log, but posted only when post_report is ticked, as the nightly's is, so trying out
+            # this workflow cannot fill the channel with noise.
+            - name: Compose the nightly report
+              id: report_message
+              if: ${{ always() }}
+              env:
+                  BUILD: ${{ steps.build.outcome }}
+                  BROWSERS: ${{ steps.browsers.outcome }}
+                  RESULTS_UPLOAD: ${{ steps.results_upload.outcome }}
+                  UNIT_TESTS: ${{ steps.unit_tests.outcome }}
+                  OLD_CHROMIUM: ${{ steps.old_chromium.outcome }}
+                  E2E_TESTS: ${{ steps.e2e_tests.outcome }}
+                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+                  BRANCH: ${{ github.head_ref || github.ref_name }}
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  API_URL: ${{ github.api_url }}
+                  REPO: ${{ github.repository }}
+                  RUN_ID: ${{ github.run_id }}
+                  # This job's name in the jobs API, which is its id when it has no name.
+                  JOB_NAME: nightly
+              run: node scripts/nightly-report.mjs nightly-results
+
+            - name: Post the nightly report to Slack
+              if: ${{ always() && inputs.post_report && steps.report_message.outcome == 'success' }}
+              env:
+                  BLOOM_SLACK_BOT_TOKEN: ${{ secrets.BLOOM_SLACK_BOT_TOKEN }}
+                  CONTENT: ${{ steps.report_message.outputs.content }}
+              run: node scripts/nightly-report.mjs --post
