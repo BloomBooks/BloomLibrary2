@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { saveAs } from "file-saver";
 
 // Tables and charts call this to provide a function that the parent screen can call in order
@@ -8,6 +8,12 @@ export function useProvideDataForExport(
     props: any
 ) {
     const { screenTitleRef, ...propsToWatch } = props;
+
+    // The export function below is registered again only when the number of rows or the props
+    // change. Rows can change without either (a screen fills in a column when a second query
+    // answers), so the function reads the rows as they are when the user exports.
+    const latestRows = useRef(rows);
+    latestRows.current = rows;
 
     useEffect(() => {
         // getting an undefined rows collection indicates we don't have a query result yet.
@@ -21,15 +27,30 @@ export function useProvideDataForExport(
         } else {
             // We have data, and this is how we can export it.
             props.registerExportDataFn(() => {
-                const headerRow = Object.keys(rows[0]);
+                const rowsNow = (latestRows.current ?? []) as Record<
+                    string,
+                    unknown
+                >[];
+                // Not every row has every column (only a book whose language has a name has
+                // languageName), so the header is every column that any row has, and each row
+                // gives its value for each of them.
+                const headerRow: string[] = [];
+                rowsNow.forEach((row) =>
+                    Object.keys(row).forEach((column) => {
+                        if (headerRow.indexOf(column) < 0)
+                            headerRow.push(column);
+                    })
+                );
                 const all: string[][] = [];
                 all.push(headerRow);
 
-                rows.forEach((row) => {
-                    const valueRow = Object.values(row).map((v) =>
-                        v ? v.toString() : ""
-                    ) as string[];
-                    all.push(valueRow);
+                rowsNow.forEach((row) => {
+                    all.push(
+                        headerRow.map((column) => {
+                            const v = row[column];
+                            return v ? String(v) : "";
+                        })
+                    );
                 });
                 return all;
             }, false);

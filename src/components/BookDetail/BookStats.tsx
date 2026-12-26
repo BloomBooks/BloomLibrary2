@@ -148,6 +148,7 @@ export const BookStats: React.FunctionComponent<{
     // fade in the stats with an info icon once we have some stats
     return (
         <div
+            data-testid="book-stats"
             css={css`
                 display: flex;
                 //visibility: ${statStrings.length > 0 ? "visible" : "hidden"};

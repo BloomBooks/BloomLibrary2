@@ -12,7 +12,7 @@ vi.mock("../data-layer", () => ({
     }),
 }));
 
-import { getBloomApiHeaders } from "./ApiConnection";
+import { getApiChoice, getBloomApiHeaders } from "./ApiConnection";
 
 describe("getBloomApiHeaders", () => {
     beforeEach(() => {
@@ -36,5 +36,27 @@ describe("getBloomApiHeaders", () => {
 
         expect(headers).toEqual({});
         expect("Authentication-Token" in headers).toBe(false);
+    });
+});
+
+describe("getApiChoice", () => {
+    beforeEach(() => localStorage.clear());
+
+    it("is prod by default", () => {
+        expect(getApiChoice("")).toBe("prod");
+    });
+
+    it("remembers ?api=staging until ?api=prod", () => {
+        expect(getApiChoice("?api=staging")).toBe("staging");
+        expect(getApiChoice("")).toBe("staging");
+        expect(getApiChoice("?api=prod")).toBe("prod");
+        expect(getApiChoice("")).toBe("prod");
+    });
+
+    it("ignores any other value, keeping the remembered choice", () => {
+        expect(getApiChoice("?api=https://example.com")).toBe("prod");
+        getApiChoice("?api=staging");
+        expect(getApiChoice("?api=STAGING")).toBe("staging");
+        expect(getApiChoice("?api=example.com")).toBe("staging");
     });
 });

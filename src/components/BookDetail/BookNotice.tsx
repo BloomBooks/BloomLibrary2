@@ -8,6 +8,7 @@ import { Paper } from "@material-ui/core";
 export const BookNotice: React.FunctionComponent<{}> = (props) => {
     return (
         <Paper
+            data-testid="book-notice"
             css={css`
                 padding: 10px;
                 display: flex;

@@ -202,15 +202,16 @@ export function useGetCollection(
         // I don't think we'll ever first see this except as a root. If we do, may need to figure
         // a way to move it to cacheChildCollections
         if (explicitCollection.urlKey === "my-books") {
-            if (user) {
-                const email = user.email;
-                if (email) {
-                    const filterOnUserAsUploader: IFilter = {};
-                    filterOnUserAsUploader.search = `uploader:${email}`;
-                    filterOnUserAsUploader.draft = BooleanOptions.All;
-                    filterOnUserAsUploader.inCirculation = BooleanOptions.All;
-                    explicitCollection.filter = filterOnUserAsUploader;
-                }
+            if (user?.objectId) {
+                // Match the user's own books by uploader objectId (an indexed pointer lookup)
+                // rather than `search: "uploader:<email>"`, which is an unindexed regex $inQuery
+                // over the whole _User table and can time out (500). Same fix as BL-16563.
+                const filterOnUserAsUploader: IFilter = {
+                    uploaderObjectId: user.objectId,
+                    draft: BooleanOptions.All,
+                    inCirculation: BooleanOptions.All,
+                };
+                explicitCollection.filter = filterOnUserAsUploader;
             }
         }
         collection = explicitCollection;
@@ -566,10 +567,18 @@ function Capitalize(s: string): string {
     return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 }
 
-export function getFilterForCollectionAndChildren(collection: ICollection) {
+// Returns undefined when neither the collection nor any of its descendants has a filter.
+// Most callers treat undefined as "don't query for books" (BL-9742, BL-10126); a caller that
+// combines the result with other conditions must make undefined match no books instead.
+// (Returning an empty anyOfThese used to send Parse an empty $or, which MongoDB rejects
+// with a 500. See BL-17086.)
+export function getFilterForCollectionAndChildren(
+    collection: ICollection
+): IFilter | undefined {
     if (!collection) return undefined;
     const filters: IFilter[] = [];
     gatherCollectionAndChildrenFilters(collection, filters);
+    if (filters.length === 0) return undefined;
     const filter: IFilter = {
         anyOfThese: filters,
     };

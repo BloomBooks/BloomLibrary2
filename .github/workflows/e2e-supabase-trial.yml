@@ -1,0 +1,84 @@
+name: End-to-end browsing tests on a local Supabase (trial)
+
+# A trial: runs the browsing specs of e2e/ with VITE_DATA_LAYER_IMPL=supabase, so that the site
+# reads its books, languages and tags from a throwaway local Supabase (supabase/config.toml) with
+# the branch's schema (src/data-layer/test/fixtures/supabase-fixture.sql). The fake library
+# (e2e/fakeLibrary) writes each test's declared books into it; see e2e/fakeLibrary/supabase.ts.
+# Nothing here touches a real backend.
+
+on:
+    pull_request:
+    workflow_dispatch:
+
+concurrency:
+    group: e2e-supabase-trial-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    e2e-supabase:
+        # Playwright 1.56 installs Chromium only on the Ubuntu versions it knows.
+        runs-on: ubuntu-24.04
+        timeout-minutes: 45
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+            - name: Install Vite+ (manages Node.js and pnpm)
+              uses: voidzero-dev/setup-vp@2dec1e33f4ab2c6d5bce1b0c4607961bb1a3f7a1 # v1.12.0
+              with:
+                  version: 1.7.0
+                  node-version-file: .node-version
+                  cache: true
+
+            - name: Install Supabase CLI
+              uses: supabase/setup-cli@v1
+              # Later CLIs refuse supabase/config.toml ("inbucket ... is no longer supported").
+              with:
+                  version: 2.122.1
+
+            - name: Start Supabase (db, rest, api, auth only)
+              run: supabase start
+
+            # The fake library writes each test's books with this stack's own service-role key.
+            - name: Give the tests the local service-role key
+              run: |
+                  supabase status -o env | cut -d= -f1
+                  supabase status -o env | tr -d '"' | grep -E '^SERVICE_ROLE_KEY=' | sed 's/^SERVICE_ROLE_KEY/SUPABASE_SERVICE_ROLE_KEY/' >> "$GITHUB_ENV"
+
+            - name: Load the branch's schema
+              env:
+                  DB_URL: postgresql://postgres:postgres@127.0.0.1:44322/postgres
+              run: |
+                  psql "$DB_URL" -v ON_ERROR_STOP=1 -f src/data-layer/test/fixtures/supabase-fixture.sql
+                  psql "$DB_URL" -c "NOTIFY pgrst, 'reload schema';"
+                  sleep 5
+
+            - name: Install dependencies
+              run: vp install --frozen-lockfile
+
+            - name: Install Playwright's Chromium
+              run: vp run test:e2e:install-browser
+
+            - name: Run the browsing specs against Supabase
+              run: >
+                  vp run test:e2e
+                  e2e/searchPage.e2e.ts
+                  e2e/collectionLayouts.e2e.ts
+                  e2e/collectionPageDetails.e2e.ts
+                  e2e/languageTopicLevelFeaturePages.e2e.ts
+                  e2e/homePage.e2e.ts
+                  e2e/bookCards.e2e.ts
+              env:
+                  CI: true
+                  VITE_DATA_LAYER_IMPL: supabase
+
+            - name: Keep the report, traces and screenshots
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              with:
+                  name: e2e-supabase-report
+                  path: |
+                      playwright-report/
+                      test-results/
+                  retention-days: 14

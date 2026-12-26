@@ -86,7 +86,10 @@ export const ReadButton: React.FunctionComponent<IProps> = (props) => {
         >
             <h1
                 css={css`
-                    margin-bottom: 15px; /*hack without which, the text is not in the vertical center of the button with the icon*/
+                    /* No margins, so the label is no taller than the button and its text is centered
+                    beside the icon. A label taller than the button sits low in older Chrome
+                    (BL-17113). */
+                    margin: 0;
                 `}
             >
                 <FormattedMessage

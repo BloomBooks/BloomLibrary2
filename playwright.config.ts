@@ -1,41 +1,34 @@
 import { defineConfig, devices } from "@playwright/test";
+import { kDevSiteBaseUrl, kDevSitePort } from "./e2e/devSite";
 
-/**
- * @see https://playwright.dev/docs/test-configuration
- */
+// The end-to-end suite. It runs this checkout's site in Vite's dev server and points a browser at
+// it as dev.localhost, so that the site reads and writes dev.bloomlibrary.org's data, never
+// production's. See e2e/README.md.
 export default defineConfig({
-    testDir: "./tests",
-    /* Run tests in files in parallel */
-    fullyParallel: true,
-    /* Fail the build on CI if you accidentally left test.only in the source code. */
+    testDir: "./e2e",
+    // *.e2e.ts, not *.spec.ts or *.test.ts, so that Vitest does not try to run these files.
+    testMatch: "**/*.e2e.ts",
+    // The tests share dev.bloomlibrary.org and one test account, so they run one at a time.
+    workers: 1,
     forbidOnly: !!process.env.CI,
-    /* Retry on CI only */
-    retries: process.env.CI ? 2 : 0,
-    /* Opt out of parallel tests on CI. */
-    workers: process.env.CI ? 1 : undefined,
-    /* Reporter to use. See https://playwright.dev/docs/test-reporters */
-    reporter: [["list"], ["html", { open: "never" }]],
-    /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
+    timeout: 90_000,
+    expect: { timeout: 20_000 },
+    reporter: process.env.CI
+        ? [["list"], ["html", { open: "never" }]]
+        : [["list"]],
     use: {
-        /* Base URL to use in actions like `await page.goto('/')`. */
-        baseURL: "http://localhost:5173",
-
-        /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
-        trace: "on-first-retry",
+        baseURL: kDevSiteBaseUrl,
+        trace: "retain-on-failure",
+        screenshot: "only-on-failure",
     },
-
-    /* Configure projects for major browsers */
-    projects: [
-        {
-            name: "chromium",
-            use: { ...devices["Desktop Chrome"] },
-        },
-    ],
-
-    /* Run your local dev server before starting the tests */
+    projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
     webServer: {
-        command: "yarn dev",
-        url: "http://localhost:5173",
+        command: `pnpm copyInBloomPlayer && vite --port ${kDevSitePort} --strictPort`,
+        // vite.config.ts opens a browser tab for a developer, on localhost and so on production's
+        // data. BROWSER=none is what stops Vite opening it; `--open false` would open "/false".
+        env: { BROWSER: "none" },
+        url: `http://localhost:${kDevSitePort}`,
         reuseExistingServer: !process.env.CI,
+        timeout: 180_000,
     },
 });

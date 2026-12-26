@@ -9,6 +9,12 @@ import {
     getBloomApiHeaders,
 } from "./ApiConnection";
 import { retrieveBookData } from "./LibraryQueries";
+import { getLinkedBookQuery } from "../model/linkedBook";
+import {
+    getStatsAnswer,
+    makeStatsRequestKey,
+    requestStatsOnce,
+} from "./StatsResponseCache";
 import { CachedTablesContext } from "../model/CacheProvider";
 import { useGetCollection } from "../model/Collections";
 import { BookOrderingScheme } from "../model/ContentInterfaces";
@@ -414,7 +420,7 @@ export function useSearchBooks(
 export function useCollectionStats(
     statsProps: IStatsPageProps,
     urlSuffix: string
-): IAxiosAnswer {
+): { response: IStatsAnswer | undefined } {
     const collectionFilter = statsProps.collection.filter
         ? statsProps.collection.filter
         : getFilterForCollectionAndChildren(statsProps.collection);
@@ -463,35 +469,57 @@ export function useCollectionStats(
 
     const url = `${getBloomApiUrl()}/stats/${urlSuffix}`;
 
-    // Just below here, axios is going to decide whether or not to send another
-    // query based on the values in apiFilter (the trigger parameter).
-    // On a new page load, if the user is logged in, the value of X-Parse-Session-Token is going
-    // to get added which will cause duplicate sequential requests with the page not loading until the
-    // second one completes. Since we don't care if the user is logged in or not in this case,
-    // just delete it here to prevent the problem.
-    const apiFilterClone = JSON.parse(JSON.stringify(apiFilter));
-    if (
-        apiFilterClone &&
-        apiFilterClone.parseDBQuery &&
-        apiFilterClone.parseDBQuery.options &&
-        apiFilterClone.parseDBQuery.options.headers
-    ) {
-        delete apiFilterClone.parseDBQuery.options.headers[
-            "X-Parse-Session-Token"
-        ];
-    }
-    const trigger = url + JSON.stringify(apiFilterClone);
+    return { response: useStatsResponse(url, apiFilter) };
+}
 
-    return useAxios({
-        url,
-        method: "POST",
-        options: {
-            data: {
-                filter: apiFilter,
+// What the stats API answers: `data.stats` holds the rows.
+interface IStatsAnswer {
+    data: any;
+}
+
+// Posts `filter` to the stats endpoint `url`. Gives the server's answer, and until it arrives (or
+// if the request fails) undefined.
+// Each answer is kept for the life of the page (StatsResponseCache.ts), so a screen that asks again
+// for what any screen already asked, with the same filter, gets that answer without a request.
+// A new request goes out only when the question changes (the endpoint, the collection's filter or
+// the date range); see makeStatsRequestKey.
+function useStatsResponse(
+    url: string,
+    filter: unknown
+): IStatsAnswer | undefined {
+    const key = makeStatsRequestKey(url, filter);
+    const answer = getStatsAnswer<IStatsAnswer>(key);
+    // Set when the answer to a question arrives, so that the component renders again and finds
+    // that answer kept.
+    const [, setAnsweredKey] = useState<string>();
+
+    useEffect(() => {
+        if (answer) return;
+        let cancelled = false;
+        requestStatsOnce<IStatsAnswer>(key, () =>
+            // Only the data is kept. The whole response would also keep the request, which holds
+            // the same rows again as text.
+            axios({
+                url,
+                method: "POST",
+                data: { filter },
+            }).then((response) => ({ data: response.data }))
+        ).then(
+            () => {
+                if (!cancelled) setAnsweredKey(key);
             },
-        },
-        trigger,
-    });
+            () => {
+                // No answer: the screen goes on waiting, as it does for a slow one.
+            }
+        );
+        return () => {
+            cancelled = true;
+        };
+        // The key stands for the url and the filter, and says whether there is an answer yet.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key]);
+
+    return answer;
 }
 
 function getISODateString(date: Date) {
@@ -602,6 +630,39 @@ export interface IUserBookPermissions {
     editSurfaceMetadata: boolean;
     editAllMetadata: boolean;
 }
+/** What says who may review a book: see useReviewLogin. */
+interface IReviewableBook {
+    id: string;
+    draft: boolean;
+    uploader?: { username: string };
+}
+/** The book that a link to this bookInstanceId opens in READ. */
+export function useGetLinkedBook(
+    bookInstanceId: string | undefined
+): IReviewableBook | undefined {
+    const { response, loading, error } = useAxios({
+        url: `${ParseConnection.getConnection().url}classes/books`,
+        method: "GET" as const,
+        // With no trigger, useAxios asks nothing.
+        trigger: bookInstanceId,
+        options: {
+            headers: ParseConnection.getConnection().headers,
+            params: {
+                ...getLinkedBookQuery(
+                    bookInstanceId ?? "",
+                    "bookInstanceId,draft,uploader"
+                ),
+                include: "uploader",
+            },
+        },
+    });
+    const found = response?.["data"]?.["results"]?.[0];
+    // The response can still be the one about the book before this one.
+    if (loading || error || !found || found.bookInstanceId !== bookInstanceId)
+        return undefined;
+    return { ...found, id: found.objectId };
+}
+
 export function useGetPermissions(
     isUserLoggedIn: boolean,
     bookDatabaseId: string
